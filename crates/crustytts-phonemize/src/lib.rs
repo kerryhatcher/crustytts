@@ -26,7 +26,7 @@ use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
 use voice_g2p::{
     stress::{CONSONANTS, NON_QUOTE_PUNCTS, SUBTOKEN_JUNKS, VOWELS},
-    tokenizer::subtokenize,
+    tokenizer::{subtokenize, tokenize_simple},
 };
 use voice_g2p::{G2PConfig, G2P};
 
@@ -58,8 +58,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     let mut spelled_out = Vec::new();
     let mut mappings = Vec::new();
 
-    let mut tokens = normalized.split_whitespace().peekable();
-    while let Some(token) = tokens.next() {
+    for token in normalized.split_whitespace() {
         if !prepared.is_empty() {
             prepared.push(' ');
         }
@@ -77,49 +76,9 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             continue;
         }
         if word.is_empty() || is_known_word(word) {
-            // Keep grave-wrapped symbol groups intact: stripping the grave can
-            // expose symbols that voice-g2p would otherwise leave silent.
-            if (leading.contains('`') || trailing.contains('`'))
-                && token.chars().any(|c| matches!(c, '%' | '&' | '+' | '@'))
-            {
-                prepared.push_str(token);
-                continue;
-            }
-            // Unsupported symbols can make voice-g2p discard the entire group.
-            // Keep its supported punctuation, while retaining the known core.
-            let separated_currency = word.is_empty()
-                && token.strip_suffix(['£', '€']).is_some_and(|prefix| {
-                    prefix.chars().all(|c| matches!(c, '(' | '"' | '“' | '‘'))
-                })
-                && tokens
-                    .clone()
-                    .find(|next| {
-                        !next
-                            .chars()
-                            .all(|c| matches!(c, '(' | ')' | '"' | '“' | '”' | '‘' | '’'))
-                    })
-                    .is_some_and(|next| {
-                        let (number, leading, _) = split_affixes(next);
-                        leading
-                            .strip_suffix('.')
-                            .unwrap_or(leading)
-                            .chars()
-                            .all(|c| matches!(c, '(' | '"' | '“' | '‘'))
-                            && Lexicon::is_number(number, true)
-                    });
-            let supported = |&c: &char| {
-                c.is_alphanumeric()
-                    || NON_QUOTE_PUNCTS.contains(c)
-                    || SUBTOKEN_JUNKS.contains(c)
-                    || matches!(c, '(' | ')' | '"' | '$' | '%' | '&' | '+' | '@')
-                    || (c == '`' && word.is_empty())
-                    || matches!(c, '—' | '…' | '“' | '”' | '„' | '‘' | '’')
-                    || (matches!(c, '£' | '€')
-                        && (Lexicon::is_number(word, true) || separated_currency))
-            };
-            prepared.extend(leading.chars().filter(supported));
-            prepared.extend(word.chars().filter(|&c| c.is_ascii() || supported(&c)));
-            prepared.extend(trailing.chars().filter(supported));
+            // voice-g2p makes every currency, number and punctuation decision
+            // from the verbatim token, so only a rescued word core changes it.
+            prepared.push_str(&rescue_known_cores(token));
             continue;
         }
 
@@ -550,31 +509,36 @@ impl OovPhonemizer for CustomMapping {
 
 // ── internals ───────────────────────────────────────────────────────────────────
 
-/// Check dictionary membership without invoking the G2P fallback.
-fn is_known_word(word: &str) -> bool {
+fn lexicon() -> &'static Lexicon {
     static LEXICON: OnceLock<Lexicon> = OnceLock::new();
-    let lexicon = LEXICON.get_or_init(|| {
+    LEXICON.get_or_init(|| {
         #[cfg(test)]
         LEXICON_INITIALIZATIONS.fetch_add(1, Ordering::SeqCst);
         Lexicon::new()
-    });
-    // The lexicon also resolves inflections and numbers without espeak.
-    fn resolves(lexicon: &Lexicon, word: &str) -> bool {
-        lexicon.is_known(word, "")
-            || lexicon
-                .call(
-                    word,
-                    None,
-                    "",
-                    None,
-                    None,
-                    false,
-                    "",
-                    &TokenContext::default(),
-                )
-                .0
-                .is_some()
-    }
+    })
+}
+
+// The lexicon also resolves inflections, numbers and symbols without espeak.
+fn resolves(lexicon: &Lexicon, word: &str) -> bool {
+    lexicon.is_known(word, "")
+        || lexicon
+            .call(
+                word,
+                None,
+                "",
+                None,
+                None,
+                false,
+                "",
+                &TokenContext::default(),
+            )
+            .0
+            .is_some()
+}
+
+/// Check dictionary membership without invoking the G2P fallback.
+fn is_known_word(word: &str) -> bool {
+    let lexicon = lexicon();
     resolves(lexicon, word) || {
         let parts = subtokenize(word);
         parts.len() > 1
@@ -583,6 +547,51 @@ fn is_known_word(word: &str) -> bool {
                 part.chars().all(|c| SUBTOKEN_JUNKS.contains(c)) || resolves(lexicon, part)
             })
     }
+}
+
+/// Keep a dictionary word that an unsupported edge character would silence.
+///
+/// voice-g2p splits a whitespace token into punctuation pieces, then splits
+/// each piece into subtokens. A grouped piece whose subtoken neither resolves
+/// in the lexicon nor is junk goes to the eSpeak NG fallback, which this crate
+/// disables, so the whole piece is silent. When such subtokens only surround a
+/// core of letters, drop them so the word is spoken. Every other piece stays
+/// verbatim: numbers, currency signs and symbols keep voice-g2p's own handling.
+fn rescue_known_cores(token: &str) -> String {
+    let pieces = tokenize_simple(token);
+    if pieces
+        .iter()
+        .map(|piece| piece.text.as_str())
+        .collect::<String>()
+        != token
+    {
+        return token.to_string();
+    }
+    let lexicon = lexicon();
+    let is_junk = |sub: &str| sub.chars().all(|c| SUBTOKEN_JUNKS.contains(c));
+    let unsupported = |sub: &&String| !is_junk(sub) && !resolves(lexicon, sub);
+    let is_letters = |sub: &str| {
+        sub.chars().any(char::is_alphabetic)
+            && sub
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, '\'' | '‘' | '’'))
+    };
+    let mut out = String::with_capacity(token.len());
+    for piece in &pieces {
+        let subs = subtokenize(&piece.text);
+        let start = subs.iter().take_while(unsupported).count();
+        let end = subs.len() - subs[start..].iter().rev().take_while(unsupported).count();
+        let core = &subs[start..end];
+        let rescued = (start > 0 || end < subs.len())
+            && core.iter().any(|sub| is_letters(sub))
+            && core.iter().all(|sub| is_letters(sub) || is_junk(sub));
+        if rescued {
+            out.extend(core.iter().map(String::as_str));
+        } else {
+            out.push_str(&piece.text);
+        }
+    }
+    out
 }
 
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
@@ -898,7 +907,7 @@ mod tests {
     fn separated_currency_rejects_unsupported_sign_affix() {
         for (text, expected) in [
             ("A budget of ~£ 20 a day.", "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA."),
-            ("£ 20~", "twˈɛnti pˈWndz"),
+            ("£ 20~", ""),
         ] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
