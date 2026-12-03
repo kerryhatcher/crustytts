@@ -121,20 +121,15 @@ fn write_atomic(
 pub fn encode_wav(audio: &Audio) -> Result<Vec<u8>, Error> {
     check_rate(audio.sample_rate)?;
 
-    let data_len = audio
-        .samples
-        .len()
-        .checked_mul(2)
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or_else(|| Error::Audio("audio is too long for a WAV file".into()))?;
+    let (data_len, riff_len, capacity) = wav_lengths(audio.samples.len())?;
     let rate = audio.sample_rate;
     let byte_rate = rate
         .checked_mul(2)
         .ok_or_else(|| Error::Audio(format!("sample rate {rate} Hz is out of range")))?;
 
-    let mut out = Vec::with_capacity(44 + data_len as usize);
+    let mut out = Vec::with_capacity(capacity);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(&riff_len.to_le_bytes());
     out.extend_from_slice(b"WAVE");
     out.extend_from_slice(b"fmt ");
     out.extend_from_slice(&16u32.to_le_bytes()); // fmt chunk size for PCM
@@ -150,6 +145,14 @@ pub fn encode_wav(audio: &Audio) -> Result<Vec<u8>, Error> {
         out.extend_from_slice(&f32_to_i16(s).to_le_bytes());
     }
     Ok(out)
+}
+
+fn wav_lengths(samples: usize) -> Result<(u32, u32, usize), Error> {
+    let lengths = samples.checked_mul(2).and_then(|n| {
+        let data = u32::try_from(n).ok()?;
+        Some((data, data.checked_add(36)?, n.checked_add(44)?))
+    });
+    lengths.ok_or_else(|| Error::Audio("audio is too long for a WAV file".into()))
 }
 
 /// Check that Ogg Opus can encode `sample_rate` audio at `bitrate_kbps`.
@@ -512,6 +515,12 @@ mod tests {
             last.granule,
             pre_skip as u64 + 2 * audio.samples.len() as u64
         );
+    }
+
+    #[test]
+    fn wav_lengths_include_header_overhead() {
+        assert!(wav_lengths((u32::MAX as usize - 36) / 2).is_ok());
+        assert!(wav_lengths((u32::MAX as usize - 36) / 2 + 1).is_err());
     }
 
     #[test]
