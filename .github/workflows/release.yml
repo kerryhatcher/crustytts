@@ -104,7 +104,8 @@ jobs:
           cargo cyclonedx --format json --spec-version 1.6 --describe binaries --target '${{ matrix.target }}' --target-in-filename
           git diff --exit-code -- Cargo.lock
           binary='target/${{ matrix.target }}/dist/crustytts'
-          if [ ! -f "$binary" ]; then binary="$binary.exe"; fi
+          # Git Bash can resolve a .exe implicitly even though Python cannot.
+          if [ '${{ runner.os }}' = 'Windows' ]; then binary="$binary.exe"; fi
           bom='crustytts-${{ matrix.target }}.cdx.json'
           mv 'crustytts_bin_${{ matrix.target }}.cdx.json' "$bom"
           python .github/scripts/enrich_sbom.py "$bom" "$binary"
