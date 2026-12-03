@@ -608,6 +608,21 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn overwrite_preserves_group_read_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new();
+        let path = dir.0.join("group.wav");
+        std::fs::write(&path, b"old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&path, |file| file.write_all(b"new")).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn overwrite_follows_symlink() {
         use std::os::unix::fs::symlink;
         let dir = TestDir::new();
