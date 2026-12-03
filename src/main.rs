@@ -1351,7 +1351,7 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = env::args().collect();
 
     // ── say mode (test TTS directly) ─────────────────────────────────────────
-    if args.len() >= 3 && args[1] == "--say" {
+    if args.get(1).is_some_and(|arg| arg == "--say") {
         return say(&args[2..]);
     }
 
@@ -1581,6 +1581,25 @@ mod tests {
         let path = temp_file("clip.wav");
         let p = path.to_str().unwrap();
         assert!(parse_say_args(&argv(&["--output", p, "--output", p, "hi"])).is_err());
+    }
+
+    #[test]
+    fn bare_say_exits_with_missing_text() {
+        let output = std::process::Command::new(env!("CARGO"))
+            .args([
+                "run",
+                "--locked",
+                "--quiet",
+                "--bin",
+                "crustytts",
+                "--",
+                "--say",
+            ])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("no text to speak"));
     }
 
     #[test]
