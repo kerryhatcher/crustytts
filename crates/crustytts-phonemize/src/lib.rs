@@ -98,7 +98,11 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                     })
                     .is_some_and(|next| {
                         let (number, leading, _) = split_affixes(next);
-                        leading.chars().all(|c| matches!(c, '(' | '"' | '“' | '‘'))
+                        leading
+                            .strip_suffix('.')
+                            .unwrap_or(leading)
+                            .chars()
+                            .all(|c| matches!(c, '(' | '"' | '“' | '‘'))
                             && Lexicon::is_number(number, true)
                     });
             let supported = |&c: &char| {
@@ -850,6 +854,15 @@ mod tests {
                 "hˌɜɹ ɹˈɛnt ɪz  wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz.",
             ),
         ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_with_leading_decimal_matches_baseline() {
+        for (text, expected) in [("£ .50", "fˈɪfti pˈɛns"), ("€ .50", "fˈɪfti sˈɛnts")] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
