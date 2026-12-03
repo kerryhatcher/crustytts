@@ -114,6 +114,7 @@ fn write_atomic(
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     });
+    let result = result.and_then(|()| file.sync_all());
     drop(file);
     let result = result.and_then(|()| std::fs::rename(&temp, path));
     if result.is_err() {
