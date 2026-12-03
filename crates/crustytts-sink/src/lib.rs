@@ -2,7 +2,14 @@
 //!
 //! [`AplaySink`] plays through ALSA's `aplay` — works on any Linux box without
 //! linking an audio library. [`CaptureSink`] collects audio in memory for
-//! tests or file output.
+//! tests. [`write_file`] saves audio as WAV or Ogg/Opus, picked by extension.
+
+mod file;
+
+pub use file::{
+    DEFAULT_OGG_BITRATE_KBPS, EncodeOptions, FileFormat, OGG_BITRATE_RANGE_KBPS,
+    check_ogg_settings, encode_ogg_opus, encode_wav, write_file,
+};
 
 use std::io::Write;
 use std::process::{Command, Stdio};
