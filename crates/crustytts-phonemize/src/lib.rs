@@ -79,9 +79,15 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         if word.is_empty() || is_known_word(word) {
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
-            let separated_currency = matches!(token, "£" | "€")
+            let separated_currency = word.is_empty()
+                && token.ends_with(['£', '€'])
                 && tokens
-                    .peek()
+                    .clone()
+                    .find(|next| {
+                        !next
+                            .chars()
+                            .all(|c| matches!(c, '(' | ')' | '"' | '“' | '”' | '‘' | '’'))
+                    })
                     .is_some_and(|next| Lexicon::is_number(split_affixes(next).0, true));
             let supported = |&c: &char| {
                 c.is_alphanumeric()
@@ -831,6 +837,22 @@ mod tests {
                 "Her rent is € 1,200.",
                 "hˌɜɹ ɹˈɛnt ɪz  wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz.",
             ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_survives_punctuation() {
+        for (text, expected) in [
+            ("She paid (£ 20).", "ʃˌi pˈAd ( twˈɛnti pˈWndz)."),
+            (
+                "It cost “€ 20.50”.",
+                "ˌɪt kˈɔst “ twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts”.",
+            ),
+            ("It costs £ ( 20 ).", "ˌɪt kˈɔsts  ( twˈɛnti pˈWndz )."),
         ] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
