@@ -22,7 +22,10 @@ use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
 use std::sync::OnceLock;
 use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
-use voice_g2p::{stress::SUBTOKEN_JUNKS, tokenizer::subtokenize};
+use voice_g2p::{
+    stress::{CONSONANTS, NON_QUOTE_PUNCTS, SUBTOKEN_JUNKS, VOWELS},
+    tokenizer::subtokenize,
+};
 use voice_g2p::{G2PConfig, G2P};
 
 #[cfg(feature = "oov-llm")]
@@ -51,9 +54,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     // phonemes separately so they aren't fed back through the G2P.
     let mut prepared = String::with_capacity(normalized.len());
     let mut spelled_out = Vec::new();
-    let mut overrides = std::collections::HashMap::new();
-    let mut placeholder = String::from("crustyttsplaceholder");
-    let normalized_lower = normalized.to_lowercase();
+    let mut mappings = Vec::new();
 
     for token in normalized.split_whitespace() {
         if !prepared.is_empty() {
@@ -62,7 +63,13 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
 
         let (word, leading, trailing) = split_affixes(token);
         if word.is_empty() || is_known_word(word) {
-            prepared.push_str(token);
+            // Unsupported symbols can make voice-g2p discard the entire group.
+            // Keep its supported punctuation, while retaining the known core.
+            prepared.extend(token.chars().filter(|&c| {
+                c.is_alphanumeric()
+                    || c.is_ascii()
+                    || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
+            }));
             continue;
         }
 
@@ -72,17 +79,15 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             if let Some(phonemes) = handler.phonemize_oov(word) {
                 let trimmed = phonemes.trim().to_string();
                 if !trimmed.is_empty() {
-                    // A unique override carries the mapped phonemes through the
-                    // full sentence conversion without relying on output offsets.
-                    while normalized_lower.contains(&placeholder)
-                        || overrides.contains_key(&placeholder)
-                    {
-                        placeholder.push('x');
-                    }
-                    overrides.insert(placeholder.clone(), trimmed);
-                    prepared.push_str(leading);
-                    prepared.push_str(&placeholder);
-                    prepared.push_str(trailing);
+                    // The sentinel is standalone: grouped tokens bypass overrides.
+                    // Unsupported affixes have no spoken output.
+                    prepared.extend(leading.chars().filter(|c| matches!(c, '(' | '"' | '“')));
+                    let (sentinel, prefix) = sentinel_for(&trimmed);
+                    prepared.push_str(sentinel);
+                    prepared.extend(trailing.chars().filter(|c| {
+                        matches!(c, ')' | '"' | '”' | ',' | '.' | '!' | '?' | ':' | ';')
+                    }));
+                    mappings.push((trimmed, prefix));
                     handled = true;
                 }
             }
@@ -96,16 +101,25 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         }
     }
 
-    // Keep sentence context for POS disambiguation while resolving placeholders.
-    let phonemes = if overrides.is_empty() {
-        g2p().convert(&prepared)
-    } else {
-        G2P::with_config(g2p_config())
-            .with_overrides(overrides)
-            .convert(&prepared)
+    // Replace markers in order, without interpreting symbols in the mapped IPA.
+    let converted = g2p().convert(&prepared).unwrap_or_default();
+    let mut pieces = converted.split(MARKER);
+    let mut phonemes = String::new();
+    for (mapping, prefix) in &mappings {
+        if let Some(piece) = pieces.next() {
+            let piece = if *prefix == '\0' {
+                piece
+            } else {
+                piece.strip_suffix(*prefix).unwrap_or(piece)
+            };
+            phonemes.push_str(piece);
+            phonemes.push_str(mapping);
+        }
     }
-    .map(|p| p.trim().to_string())
-    .unwrap_or_default();
+    for piece in pieces {
+        phonemes.push_str(piece);
+    }
+    let phonemes = phonemes.trim().to_string();
 
     Outcome {
         phonemes,
@@ -120,9 +134,50 @@ fn g2p_config() -> G2PConfig {
     }
 }
 
+// Private-use marker is absent from the Kokoro vocabulary and survives the
+// two legacy substitutions (ɾ -> T and ʔ -> t) in voice-g2p.
+const MARKER: char = '\u{e000}';
+const SENTINELS: [(&str, char); 4] = [
+    ("crustyttsplaceholderconsonant", 'k'),
+    ("crustyttsplaceholdervowel", 'a'),
+    ("crustyttsplaceholderpunct", '.'),
+    ("crustyttsplaceholderneutral", '\0'),
+];
+
+fn sentinel_for(phonemes: &str) -> (&'static str, char) {
+    let index = phonemes
+        .chars()
+        .find_map(|c| {
+            if VOWELS.contains(c) {
+                Some(1)
+            } else if CONSONANTS.contains(c) {
+                Some(0)
+            } else if NON_QUOTE_PUNCTS.contains(c) {
+                Some(2)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(3);
+    SENTINELS[index]
+}
+
 fn g2p() -> &'static G2P {
     static INSTANCE: OnceLock<G2P> = OnceLock::new();
-    INSTANCE.get_or_init(|| G2P::with_config(g2p_config()))
+    INSTANCE.get_or_init(|| {
+        let overrides = SENTINELS
+            .iter()
+            .map(|(word, prefix)| {
+                let value = if *prefix == '\0' {
+                    MARKER.to_string()
+                } else {
+                    format!("{prefix}{MARKER}")
+                };
+                ((*word).to_string(), value)
+            })
+            .collect();
+        G2P::with_config(g2p_config()).with_overrides(overrides)
+    })
 }
 
 /// Convenience wrapper returning just the phoneme string.
@@ -589,6 +644,62 @@ mod tests {
         let out = phonemize_with_oov("nginx kubernetesx", Some(&mapping));
         assert_eq!(out.phonemes, "ˈɛn ʤˈi ˌI ˈɛn ˈɛks mˈæpɪŋ");
         assert_eq!(out.spelled_out, ["nginx"]);
+    }
+
+    #[test]
+    fn mapping_survives_grouped_punctuation() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for text in ["kubernetesx-", "[kubernetesx]", "kubernetesx"] {
+            let out = phonemize_with_oov(text, Some(&mapping));
+            assert_eq!(out.phonemes, "mˈæpɪŋ", "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn mapping_preserves_raw_phonemes() {
+        let mapping = CustomMapping::new().with_mapping("rawipax", "ɾʔt");
+        let out = phonemize_with_oov("rawipax", Some(&mapping));
+        assert_eq!(out.phonemes, "ɾʔt");
+        assert!(out.spelled_out.is_empty());
+        let out = phonemize_with_oov("hello rawipax world", Some(&mapping));
+        assert_eq!(out.phonemes, "həlˈO ɾʔt wˈɜɹld");
+        assert!(out.spelled_out.is_empty());
+        let mapping = CustomMapping::new().with_mapping("rawipax", "ɾʔ");
+        assert_eq!(phonemize_with_oov("rawipax", Some(&mapping)).phonemes, "ɾʔ");
+    }
+
+    #[test]
+    fn multiple_mappings_preserve_marker_and_context() {
+        let mapping = CustomMapping::new()
+            .with_mapping("rawipax", "ɾʔ\u{e000}t")
+            .with_mapping("otherunknownx", "ˈæ");
+        let out = phonemize_with_oov("rawipax otherunknownx rawipax", Some(&mapping));
+        assert_eq!(out.phonemes, "ɾʔ\u{e000}t ˈæ ɾʔ\u{e000}t");
+        assert!(out.spelled_out.is_empty());
+    }
+
+    #[test]
+    fn unsupported_affix_preserves_known_word() {
+        let out = phonemize("hello🙂 world");
+        assert_eq!(out.phonemes, "həlˈO wˈɜɹld");
+        assert!(out.spelled_out.is_empty());
+    }
+
+    #[test]
+    fn baseline_sentence_context_is_preserved() {
+        for (text, expected) in [
+            ("I read the book yesterday", "ˌI ɹˈɛd ðə bˈʊk jˈɛstəɹdˌA"),
+            (
+                "I will read the book tomorrow",
+                "ˌI wɪl ɹˈid ðə bˈʊk təmˈɑɹO",
+            ),
+            ("NASA (hello), don’t move.", "nˈæsə (həlˈO), dˈOnt  mˈuv."),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
     }
 
     // ── CustomMapping tests ──────────────────────────────────────────────────
