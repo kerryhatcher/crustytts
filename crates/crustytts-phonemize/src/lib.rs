@@ -916,6 +916,82 @@ mod tests {
     }
 
     #[test]
+    fn currency_sign_affixes_match_baseline() {
+        for (text, expected) in [
+            ("£ ,50", "fˈɪfti pˈWndz"),
+            ("$£ 20", "twˈɛnti"),
+            ("¥£ 20", "twˈɛnti pˈWndz"),
+            ("¥€ 20", "twˈɛnti jˈʊɹOz"),
+            ("It costs —£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("It costs :£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("It costs )£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("£ .50~", ""),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_crosses_colon_and_em_dash() {
+        for (text, expected) in [
+            (
+                "Budget in £: 20 per day.",
+                "bˈʌʤət ˈɪn : twˈɛnti pˈWndz pɜɹ dˈA.",
+            ),
+            (
+                "It costs £ — 20, at most.",
+                "ˌɪt kˈɔsts  — twˈɛnti pˈWndz, æt mˈOst.",
+            ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn baseline_sentence_punctuation_is_preserved() {
+        for (text, expected) in [
+            (
+                "She said, “Hello!” Then she left.",
+                "ʃˌi sˈɛd, “həlˈO!” ðˈɛn ʃi lˈɛft.",
+            ),
+            (
+                "We bought tea (and coffee), too.",
+                "wˌi bˈɔt tˈi (ænd kˈɔfi), tˈu.",
+            ),
+            (
+                "The sale is 100% off — really!",
+                "ðə sˈAl ɪz wˈʌn hˈʌndɹəd pəɹsˈɛnt ˈɔf — ɹˈiᵊli!",
+            ),
+            (
+                "It cost €1,200, including tax.",
+                "ˌɪt kˈɔst wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz, ɪnklˈudɪŋ tˈæks.",
+            ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn unsupported_edges_keep_word_cores_only() {
+        for (text, expected) in [
+            ("(hello~)", "(həlˈO)"),
+            ("well-known🙂", "wˌɛlnˈOn"),
+            ("20~", ""),
+            ("100%~", ""),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
     fn low_double_quote_closes_known_and_mapped_words() {
         let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
         for (text, expected) in [("“hello„", "“həlˈO”"), ("“kubernetesx„", "“mˈæpɪŋ”")]
