@@ -534,10 +534,10 @@ mod tests {
     #[test]
     fn granules_count_decoded_samples_on_every_page() {
         for rate in [24_000, 48_000] {
-            let audio = tone(rate, 8.0, 0.5);
+            let audio = tone(rate, 30.0, 0.5);
             let (pre_skip, _, seen) = decode_stream(encode_ogg_opus(&audio, 64).unwrap(), rate);
             let pages: Vec<&Seen> = seen.iter().filter(|p| p.last_in_page).collect();
-            assert!(pages.len() > 1, "{rate} Hz: expected multiple audio pages");
+            assert!(pages.len() >= 4, "{rate} Hz: expected at least four audio pages");
             for pair in pages.windows(2) {
                 assert!(
                     pair[0].granule <= pair[1].granule,
