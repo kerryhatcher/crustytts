@@ -27,7 +27,25 @@ install: build
 
 # Build only
 build:
-    cargo build --release
+    cargo build --locked --release
+
+# Run the same formatting and test checks used by CI.
+ci: fmt test
+
+fmt:
+    cargo fmt --all -- --check
+
+test:
+    cargo test --locked --release
+
+test-workspace:
+    cargo test --workspace --locked --release
+
+lint:
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+
+audit:
+    cargo audit
 
 # Validate the Open Plugins manifest and plugin structure
 check-plugin:

@@ -214,4 +214,6 @@ MIT
 
 CodeRabbit reviews use the repository's `.coderabbit.yaml`; enable the CodeRabbit GitHub app for this repository to receive reviews.
 
-The SonarQube Cloud workflow uses secretless authentication to analyze pushes to `main` and pull requests. The repository must be bound to its SonarQube Cloud project, GitHub Actions must be selected as the analysis method, and an organization administrator must enable secretless analysis for GitHub Actions in SonarQube Cloud. The workflow defaults to the EU region.
+The SonarQube Cloud workflow uses secretless authentication to analyze pushes to `main` and same-repository pull requests. Fork pull requests are skipped because they cannot request the required OIDC token. The repository must be bound to its SonarQube Cloud project, GitHub Actions must be selected as the analysis method, and an organization administrator must enable secretless analysis for GitHub Actions in SonarQube Cloud. The workflow defaults to the EU region.
+
+Run `just ci` for formatting and root-package tests, `just test-workspace` for all workspace tests, `just lint` for strict Clippy checks, and `just audit` for RustSec dependency advisories (requires `cargo-audit`). CI and release builds use the committed lockfile. The toolchain follows stable Rust; a minimum supported Rust version has not yet been established.
