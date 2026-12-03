@@ -28,7 +28,7 @@ cd crustytts-<target-triple>
 ./crustytts --setup
 ```
 
-On Windows, extract the ZIP and run `crustytts.exe --setup` from the extracted
-files' directory.
+On Windows, install the Microsoft Visual C++ Redistributable for x64, extract
+the ZIP, and run `crustytts.exe --setup` from the extracted files' directory.
 
 See [README.md](https://github.com/kerryhatcher/crustytts#readme) for full documentation.

@@ -11,3 +11,5 @@ installers = []
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 cargo-auditable = true
 unix-archive = ".tar.gz"
+# ONNX Runtime is built against the dynamic MSVC runtime.
+msvc-crt-static = false
