@@ -88,7 +88,11 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                             .chars()
                             .all(|c| matches!(c, '(' | ')' | '"' | '“' | '”' | '‘' | '’'))
                     })
-                    .is_some_and(|next| Lexicon::is_number(split_affixes(next).0, true));
+                    .is_some_and(|next| {
+                        let (number, leading, _) = split_affixes(next);
+                        leading.chars().all(|c| matches!(c, '(' | '"' | '“' | '‘'))
+                            && Lexicon::is_number(number, true)
+                    });
             let supported = |&c: &char| {
                 c.is_alphanumeric()
                     || NON_QUOTE_PUNCTS.contains(c)
@@ -858,6 +862,13 @@ mod tests {
             assert_eq!(out.phonemes, expected, "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
         }
+    }
+
+    #[test]
+    fn separated_currency_does_not_cross_unsupported_affix() {
+        let out = phonemize("A budget of € ~20 a day.");
+        assert_eq!(out.phonemes, "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA.");
+        assert!(out.spelled_out.is_empty());
     }
 
     #[test]
