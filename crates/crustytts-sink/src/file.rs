@@ -531,33 +531,28 @@ mod tests {
 
     #[test]
     fn granules_count_decoded_samples_on_every_page() {
-        // A page holds up to 255 packets (~5 s here), so 30 s spans several pages
-        // and the mid-stream granules are checked too.
-        let rate = 24_000;
-        let audio = tone(rate, 30.0, 0.5);
-        let (pre_skip, _, seen) = decode_stream(encode_ogg_opus(&audio, 64).unwrap(), rate);
-
-        let pages: Vec<&Seen> = seen.iter().filter(|p| p.last_in_page).collect();
-        assert!(
-            pages.len() > 3,
-            "expected several pages, got {}",
-            pages.len()
-        );
-        for p in pages.iter().filter(|p| !p.last_in_stream) {
-            // RFC 7845 §4.3: PCM position = granule − pre-skip, so the granule must
-            // equal every decoded sample up to the end of the page.
+        for rate in [24_000, 48_000] {
+            let audio = tone(rate, 8.0, 0.5);
+            let (pre_skip, _, seen) = decode_stream(encode_ogg_opus(&audio, 64).unwrap(), rate);
+            let pages: Vec<&Seen> = seen.iter().filter(|p| p.last_in_page).collect();
+            assert!(pages.len() > 1, "{rate} Hz: expected multiple audio pages");
+            for pair in pages.windows(2) {
+                assert!(
+                    pair[0].granule <= pair[1].granule,
+                    "{rate} Hz: page granules decreased"
+                );
+            }
+            for page in pages.iter().filter(|p| !p.last_in_stream) {
+                assert_eq!(page.granule, page.decoded_48k,
+                    "{rate} Hz: intermediate page granule must count decoded samples without adding pre-skip");
+            }
+            let last = pages.last().unwrap();
+            assert!(last.last_in_stream);
             assert_eq!(
-                p.granule, p.decoded_48k,
-                "mid-stream page granule must count decoded samples"
+                last.granule,
+                pre_skip as u64 + audio.samples.len() as u64 * 48_000 / rate as u64
             );
         }
-
-        let last = seen.last().unwrap();
-        assert!(last.last_in_stream);
-        assert_eq!(
-            last.granule,
-            pre_skip as u64 + 2 * audio.samples.len() as u64
-        );
     }
 
     struct TestDir(std::path::PathBuf);
