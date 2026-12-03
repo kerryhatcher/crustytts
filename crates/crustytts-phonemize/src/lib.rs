@@ -82,8 +82,8 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                 c.is_alphanumeric()
                     || NON_QUOTE_PUNCTS.contains(c)
                     || SUBTOKEN_JUNKS.contains(c)
-                    || matches!(c, '(' | ')' | '"' | '$' | '%' | '&' | '+' | '@')
-                    || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
+                    || matches!(c, '(' | ')' | '"' | '`' | '$' | '%' | '&' | '+' | '@')
+                    || matches!(c, '—' | '…' | '“' | '”' | '„' | '‘' | '’')
                     || (matches!(c, '£' | '€') && Lexicon::is_number(word, true))
             };
             prepared.extend(leading.chars().filter(supported));
@@ -110,7 +110,18 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                     prepared.extend(trailing.chars().filter(|c| {
                         matches!(
                             c,
-                            ')' | '"' | '”' | '’' | ',' | '.' | '!' | '?' | ':' | ';' | '…' | '—'
+                            ')' | '"'
+                                | '”'
+                                | '„'
+                                | '’'
+                                | ','
+                                | '.'
+                                | '!'
+                                | '?'
+                                | ':'
+                                | ';'
+                                | '…'
+                                | '—'
                         )
                     }));
                     mappings.push((trimmed, prefix));
@@ -802,6 +813,24 @@ mod tests {
             assert_eq!(out.phonemes, expected, "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
         }
+    }
+
+    #[test]
+    fn low_double_quote_closes_known_and_mapped_words() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for (text, expected) in [("“hello„", "“həlˈO”"), ("“kubernetesx„", "“mˈæpɪŋ”")]
+        {
+            let out = phonemize_with_oov(text, Some(&mapping));
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn standalone_grave_accent_matches_baseline() {
+        let out = phonemize("hello ` world");
+        assert_eq!(out.phonemes, "həlˈO “ wˈɜɹld");
+        assert!(out.spelled_out.is_empty());
     }
 
     #[test]
