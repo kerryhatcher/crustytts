@@ -1035,7 +1035,6 @@ dependencies = [
  "crustytts-chatspeak",
  "crustytts-codespell",
  "crustytts-core",
- "crustytts-gec",
  "crustytts-kokoro",
  "crustytts-normalize",
  "crustytts-phonemize",
@@ -1073,11 +1072,8 @@ version = "0.4.0"
 name = "crustytts-gec"
 version = "0.4.0"
 dependencies = [
- "anyhow",
  "crustytts-core",
  "ort",
- "serde",
- "serde_json",
  "tokenizers",
 ]
 

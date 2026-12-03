@@ -61,15 +61,13 @@ jobs:
       - name: Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
-      - name: Test
-        run: cargo test --locked --release --target ${{ matrix.target }}
+      - name: Install nextest
+        uses: taiki-e/install-action@6e06ae492485e6fb46d19b2658b80975e90a0b9e # nextest
+        with:
+          tool: nextest@0.9.152
 
-      - name: Verify binary works
-        run: |
-          binary="target/${{ matrix.target }}/release/crustytts"
-          if [ ! -f "$binary" ] && [ -f "$binary.exe" ]; then
-            binary="$binary.exe"
-          fi
-          "$binary" --help 2>&1 || true
-          echo "Binary built: $binary"
-        shell: bash
+      - name: Test workspace
+        run: cargo nextest run --workspace --all-features --locked --target ${{ matrix.target }}
+
+      - name: Test documentation
+        run: cargo test --workspace --doc --all-features --locked --target ${{ matrix.target }}

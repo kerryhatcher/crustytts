@@ -16,9 +16,6 @@ onnx = ["dep:ort", "dep:tokenizers"]
 
 [dependencies]
 crustytts-core.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-anyhow.workspace = true
 ort = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 

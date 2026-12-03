@@ -29,17 +29,18 @@ install: build
 build:
     cargo build --locked --release
 
-# Run the same formatting and test checks used by CI.
+# Run the same formatting and workspace test checks used by CI.
 ci: fmt test
 
 fmt:
     cargo fmt --all -- --check
 
 test:
-    cargo test --locked --release
+    cargo nextest run --workspace --all-features --locked
+    cargo test --workspace --doc --all-features --locked
 
 test-workspace:
-    cargo test --workspace --locked --release
+    cargo test --workspace --all-features --locked
 
 lint:
     cargo clippy --workspace --all-targets --locked -- -D warnings

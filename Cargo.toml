@@ -62,7 +62,6 @@ crustytts-summarize = { version = "0.4.0", path = "crates/crustytts-summarize" }
 crustytts-spellcheck = { version = "0.4.0", path = "crates/crustytts-spellcheck" }
 crustytts-chatspeak = { version = "0.4.0", path = "crates/crustytts-chatspeak" }
 crustytts-sentence = { version = "0.4.0", path = "crates/crustytts-sentence" }
-crustytts-gec = { version = "0.4.0", path = "crates/crustytts-gec" }
 crustytts-codespell = { version = "0.4.0", path = "crates/crustytts-codespell" }
 
 # ── root package (crustytts binary) ──────────────────────────────────────────
@@ -75,7 +74,6 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Claude Code Stop hook TTS announcer — summarizes session transcripts and speaks them aloud via Kokoro-82M neural TTS. No Python, no cloud, no API keys."
-homepage = "https://github.com/kerryhatcher/crustytts"
 keywords = ["tts", "claude", "kokoro", "text-to-speech", "notifications"]
 categories = ["text-processing", "multimedia::audio", "command-line-utilities"]
 
@@ -103,7 +101,6 @@ crustytts-summarize.workspace = true
 crustytts-spellcheck.workspace = true
 crustytts-chatspeak.workspace = true
 crustytts-sentence.workspace = true
-crustytts-gec.workspace = true
 crustytts-codespell.workspace = true
 flate2 = "1.1"
 
