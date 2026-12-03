@@ -22,6 +22,7 @@ use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
 use std::sync::OnceLock;
 use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
+use voice_g2p::{stress::SUBTOKEN_JUNKS, tokenizer::subtokenize};
 use voice_g2p::{G2PConfig, G2P};
 
 #[cfg(feature = "oov-llm")]
@@ -441,11 +442,14 @@ fn is_known_word(word: &str) -> bool {
                 .0
                 .is_some()
     }
-    resolves(lexicon, word)
-        || (word.contains('-')
-            && word
-                .split('-')
-                .all(|part| !part.is_empty() && resolves(lexicon, part)))
+    resolves(lexicon, word) || {
+        let parts = subtokenize(word);
+        parts.len() > 1
+            && parts.concat() == word
+            && parts.iter().all(|part| {
+                part.chars().all(|c| SUBTOKEN_JUNKS.contains(c)) || resolves(lexicon, part)
+            })
+    }
 }
 
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
@@ -561,6 +565,19 @@ mod tests {
         let out = phonemize("state-of-the-art");
         assert!(out.spelled_out.is_empty());
         assert!(!out.phonemes.is_empty());
+    }
+
+    #[test]
+    fn dictionary_compounds_with_separator_runs_are_not_spelled() {
+        for (text, expected) in [
+            ("well--known", "wˌɛlnˈOn"),
+            ("and/or", "ænd ɔɹ"),
+            ("ice_cream", "ˌIskɹˈim"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
     }
 
     #[test]
