@@ -89,6 +89,29 @@ fn write_atomic(
     write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut target = path.to_path_buf();
+    for _ in 0..40 {
+        match std::fs::read_link(&target) {
+            Ok(link) => {
+                target = if link.is_absolute() {
+                    link
+                } else {
+                    target.parent().unwrap_or(Path::new(".")).join(link)
+                };
+            }
+            Err(e)
+                if e.kind() == io::ErrorKind::InvalidInput
+                    || e.kind() == io::ErrorKind::NotFound =>
+            {
+                break
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(io::Error::other("too many symbolic links"));
+    }
+    let path = target.as_path();
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -570,6 +593,23 @@ mod tests {
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overwrite_follows_symlink() {
+        use std::os::unix::fs::symlink;
+        let dir = TestDir::new();
+        let target = dir.0.join("target.wav");
+        let link = dir.0.join("link.wav");
+        std::fs::write(&target, b"old").unwrap();
+        symlink("target.wav", &link).unwrap();
+        write_atomic(&link, |file| file.write_all(b"new")).unwrap();
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
     }
 
     #[test]
