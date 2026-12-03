@@ -76,12 +76,17 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         if word.is_empty() || is_known_word(word) {
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
-            prepared.extend(token.chars().filter(|&c| {
+            let supported = |&c: &char| {
                 c.is_alphanumeric()
-                    || c.is_ascii()
+                    || NON_QUOTE_PUNCTS.contains(c)
+                    || SUBTOKEN_JUNKS.contains(c)
+                    || matches!(c, '(' | ')' | '"' | '$')
                     || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
                     || (matches!(c, '£' | '€') && word.chars().all(|c| c.is_ascii_digit()))
-            }));
+            };
+            prepared.extend(leading.chars().filter(supported));
+            prepared.extend(word.chars().filter(|&c| c.is_ascii() || supported(&c)));
+            prepared.extend(trailing.chars().filter(supported));
             continue;
         }
 
@@ -735,6 +740,15 @@ mod tests {
         let out = phonemize("hello🙂 world");
         assert_eq!(out.phonemes, "həlˈO wˈɜɹld");
         assert!(out.spelled_out.is_empty());
+    }
+
+    #[test]
+    fn unsupported_ascii_affixes_preserve_known_words() {
+        for text in ["hello~ world", "[hello] world"] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, "həlˈO wˈɜɹld", "input: {text}");
+            assert!(out.spelled_out.is_empty());
+        }
     }
 
     #[test]
