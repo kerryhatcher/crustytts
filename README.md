@@ -209,3 +209,9 @@ crustytts is a Rust workspace with modular crates:
 ## License
 
 MIT
+
+## Code analysis
+
+CodeRabbit reviews use the repository's `.coderabbit.yaml`; enable the CodeRabbit GitHub app for this repository to receive reviews.
+
+The SonarQube Cloud workflow uses secretless authentication to analyze pushes to `main` and pull requests. The repository must be bound to its SonarQube Cloud project, GitHub Actions must be selected as the analysis method, and an organization administrator must enable secretless analysis for GitHub Actions in SonarQube Cloud. The workflow defaults to the EU region.
