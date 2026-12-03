@@ -139,12 +139,14 @@ mod onnx_impl {
         }
 
         /// Set the maximum input token length (default: 128).
+        #[must_use]
         pub fn with_max_input_length(mut self, len: usize) -> Self {
             self.max_input_length = len;
             self
         }
 
         /// Set the maximum output token length (default: 128).
+        #[must_use]
         pub fn with_max_output_length(mut self, len: usize) -> Self {
             self.max_output_length = len;
             self

@@ -132,6 +132,7 @@ impl ProofingPipeline {
     }
 
     /// Append a stage to the pipeline.
+    #[must_use]
     pub fn push(mut self, stage: impl ProofingStage + 'static) -> Self {
         self.stages.push(Box::new(stage));
         self

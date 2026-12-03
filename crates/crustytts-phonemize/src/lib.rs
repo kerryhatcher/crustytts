@@ -191,12 +191,14 @@ impl OllamaOovPhonemizer {
     }
 
     /// Override the Ollama API endpoint.
+    #[must_use]
     pub fn with_endpoint(mut self, url: impl Into<String>) -> Self {
         self.endpoint = url.into();
         self
     }
 
     /// Override the request timeout in seconds (default: 5).
+    #[must_use]
     pub fn with_timeout(mut self, secs: u64) -> Self {
         self.timeout_secs = secs;
         self

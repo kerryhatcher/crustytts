@@ -23,11 +23,11 @@
 /// dropping it silently.
 ///
 /// Environment variables:
-///   CLAUDE_TTS_LLM              Ollama model for summarization  (default: qwen3:8b)
-///   CLAUDE_TTS_SPELLCHECK_LLM   Ollama model for spellcheck    (default: qwen3:0.6b)
-///   CLAUDE_TTS_VOICE            Kokoro voice id                (default: af_heart)
-///   CRUSTYTTS_ONNX_MODEL        Path to Kokoro .onnx file      (auto-detected from HF cache)
-///   CRUSTYTTS_VOICE             Path to a voice .bin file      (auto-detected from HF cache)
+///   `CLAUDE_TTS_LLM`              Ollama model for summarization  (default: qwen3:8b)
+///   `CLAUDE_TTS_SPELLCHECK_LLM`   Ollama model for spellcheck    (default: qwen3:0.6b)
+///   `CLAUDE_TTS_VOICE`            Kokoro voice id                (default: `af_heart`)
+///   `CRUSTYTTS_ONNX_MODEL`        Path to Kokoro .onnx file      (auto-detected from HF cache)
+///   `CRUSTYTTS_VOICE`             Path to a voice .bin file      (auto-detected from HF cache)
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -95,7 +95,7 @@ fn kokoro_voice_path() -> Option<PathBuf> {
     None
 }
 
-/// Snapshot directories of the Kokoro ONNX repo in the HuggingFace cache.
+/// Snapshot directories of the Kokoro ONNX repo in the `HuggingFace` cache.
 fn onnx_snapshots() -> Vec<PathBuf> {
     let mut found = Vec::new();
     for hf_base in hf_cache_dirs() {
@@ -167,7 +167,7 @@ struct TranscriptEntry {
     role: Option<String>,
     message: Option<MessageBlock>,
     content: Option<serde_json::Value>,
-    /// CherryPi unified-log field — identifies the working directory for this session.
+    /// `CherryPi` unified-log field — identifies the working directory for this session.
     #[serde(default)]
     cwd: Option<String>,
 }
@@ -214,9 +214,8 @@ fn text_from_entry(entry: &TranscriptEntry) -> String {
         None => (entry.role.as_deref(), entry.content.as_ref()),
     };
 
-    match content.and_then(|c| c.as_str()) {
-        Some(s) => return s.to_string(),
-        None => {}
+    if let Some(s) = content.and_then(|c| c.as_str()) {
+        return s.to_string();
     }
 
     // Content might be an array of blocks: [{"type":"text","text":"..."}]
@@ -242,9 +241,9 @@ fn text_from_entry(entry: &TranscriptEntry) -> String {
     String::new()
 }
 
-/// Filter transcript entries by `cwd` (CherryPi unified-log field).
+/// Filter transcript entries by `cwd` (`CherryPi` unified-log field).
 ///
-/// CherryPi writes all sessions to a single `chat.jsonl`, keyed by `cwd`.
+/// `CherryPi` writes all sessions to a single `chat.jsonl`, keyed by `cwd`.
 /// Returns only entries whose `cwd` matches the given path. When `cwd` is
 /// `None`, all entries are returned (Claude Code behavior — one transcript
 /// per file).
@@ -289,7 +288,7 @@ fn build_context(entries: &[TranscriptEntry], max_chars: usize) -> String {
             _ => continue,
         }
 
-        let total: usize = segments.iter().map(|s| s.len()).sum();
+        let total: usize = segments.iter().map(std::string::String::len).sum();
         if total > max_chars {
             break;
         }
@@ -336,10 +335,11 @@ fn naive_fallback(context: &str) -> String {
             continue;
         }
         for end in ['.', '!', '?'] {
-            if let Some(idx) = text.find(end) {
-                if idx > 0 && idx < 140 {
-                    return text[..=idx].to_string();
-                }
+            if let Some(idx) = text.find(end)
+                && idx > 0
+                && idx < 140
+            {
+                return text[..=idx].to_string();
             }
         }
         if text.len() > 10 {
@@ -377,7 +377,7 @@ fn summarize(context: &str) -> String {
 ///
 /// Uses `flock(LOCK_EX)` via the `fs2` crate — the kernel queues waiters, so
 /// contending processes block here until the current speaker finishes. The lock
-/// is released automatically when the returned `File` is dropped (speak() returns
+/// is released automatically when the returned `File` is dropped (`speak()` returns
 /// or the process exits/crashes). No stale-lock cleanup needed.
 fn acquire_speaker_lock() -> Option<File> {
     match File::create(SPEAKER_LOCK) {
@@ -594,7 +594,7 @@ fn utc_iso_now() -> String {
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let yr = if mo <= 2 { y + 1 } else { y };
 
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", yr, mo, d, h, m, s)
+    format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
 /// Write a single JSONL entry recording a spelled-out utterance.
@@ -614,10 +614,10 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
     let log_path = dir.join(SPELLOUT_FILE);
 
     // Rotate if current log exceeds size limit
-    if let Ok(meta) = std::fs::metadata(&log_path) {
-        if meta.len() >= SPELLOUT_MAX_BYTES {
-            rotate_spellout_log(&dir);
-        }
+    if let Ok(meta) = std::fs::metadata(&log_path)
+        && meta.len() >= SPELLOUT_MAX_BYTES
+    {
+        rotate_spellout_log(&dir);
     }
 
     let entry = serde_json::json!({
@@ -639,7 +639,7 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
             let _ = writeln!(fh, "{line}");
         }
         Err(e) => {
-            log(&format!("spellout: cannot write to {:?}: {e}", log_path));
+            log(&format!("spellout: cannot write to {log_path:?}: {e}"));
         }
     }
 }
@@ -736,10 +736,10 @@ fn spellcheck_test(text: &str, use_llm: bool) {
     if use_llm {
         match spellcheck.correct_with_llm(text) {
             Ok(result) => {
-                if result != text {
-                    println!("llm:    {result}");
-                } else {
+                if result == text {
                     println!("llm:    (no changes)");
+                } else {
+                    println!("llm:    {result}");
                 }
             }
             Err(e) => {
@@ -854,12 +854,10 @@ fn proof_test(text: &str) {
 
 // ── CherryPi context (from stdin_context in hooks) ─────────────────────────────
 
-/// JSON payload CherryPi pipes to stdin when a hook has `stdin_context: true`.
+/// JSON payload `CherryPi` pipes to stdin when a hook has `stdin_context: true`.
 #[derive(Deserialize)]
 struct CherryPiContext {
     workspace: Option<CherryPiWorkspace>,
-    #[allow(dead_code)]
-    session_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -867,7 +865,7 @@ struct CherryPiWorkspace {
     current_dir: Option<String>,
 }
 
-/// Locate the CherryPi chat log by platform convention.
+/// Locate the `CherryPi` chat log by platform convention.
 fn cherrypi_log_path() -> Option<String> {
     // Check XDG_DATA_HOME first
     if let Ok(data_home) = env::var("XDG_DATA_HOME") {
@@ -892,14 +890,13 @@ fn cherrypi_log_path() -> Option<String> {
     None
 }
 
-/// Handle a CherryPi hook invocation: read unified log, filter by workspace, speak.
+/// Handle a `CherryPi` hook invocation: read unified log, filter by workspace, speak.
 fn handle_cherrypi_hook(current_dir: &str) {
-    let log_path = match cherrypi_log_path() {
-        Some(p) => p,
-        None => {
-            log("cherrypi: cannot locate chat.jsonl — skipping");
-            return;
-        }
+    let log_path = if let Some(p) = cherrypi_log_path() {
+        p
+    } else {
+        log("cherrypi: cannot locate chat.jsonl — skipping");
+        return;
     };
 
     let mut entries = load_jsonl(&log_path);
@@ -1333,41 +1330,40 @@ fn main() -> anyhow::Result<()> {
         }
 
         // Claude Code protocol: stdin has {"transcript_path": "..."}.
-        if let Some(ref transcript_path) = payload.transcript_path {
-            if !transcript_path.is_empty() {
-                // Skip background/observer sessions (claude-mem, subagent summarizers)
-                if transcript_path.contains("observer-session") {
-                    println!("{{\"continue\": true, \"suppressOutput\": true}}");
-                    return Ok(());
-                }
-
-                // Spawn detached child for heavy work
-                let exe = env::current_exe().context("cannot determine own executable path")?;
-                let _child = Command::new(exe)
-                    .arg("--background")
-                    .arg(transcript_path)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .context("failed to spawn background child")?;
-
-                // Signal Claude Code and exit (non-blocking)
+        if let Some(ref transcript_path) = payload.transcript_path
+            && !transcript_path.is_empty()
+        {
+            // Skip background/observer sessions (claude-mem, subagent summarizers)
+            if transcript_path.contains("observer-session") {
                 println!("{{\"continue\": true, \"suppressOutput\": true}}");
                 return Ok(());
             }
+
+            // Spawn detached child for heavy work
+            let exe = env::current_exe().context("cannot determine own executable path")?;
+            let _child = Command::new(exe)
+                .arg("--background")
+                .arg(transcript_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("failed to spawn background child")?;
+
+            // Signal Claude Code and exit (non-blocking)
+            println!("{{\"continue\": true, \"suppressOutput\": true}}");
+            return Ok(());
         }
     }
 
     // Try CherryPi stdin_context protocol: stdin has {"workspace": {"current_dir": "..."}}
-    if let Ok(ctx) = serde_json::from_str::<CherryPiContext>(raw) {
-        if let Some(ref current_dir) = ctx.workspace.as_ref().and_then(|w| w.current_dir.as_ref()) {
-            if !current_dir.is_empty() {
-                log(&format!("cherrypi hook: workspace={current_dir}"));
-                handle_cherrypi_hook(current_dir);
-                return Ok(());
-            }
-        }
+    if let Ok(ctx) = serde_json::from_str::<CherryPiContext>(raw)
+        && let Some(current_dir) = ctx.workspace.as_ref().and_then(|w| w.current_dir.as_ref())
+        && !current_dir.is_empty()
+    {
+        log(&format!("cherrypi hook: workspace={current_dir}"));
+        handle_cherrypi_hook(current_dir);
+        return Ok(());
     }
 
     // Neither protocol matched — silently exit (flag day for old hooks without stdin_context)

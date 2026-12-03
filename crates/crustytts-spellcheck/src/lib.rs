@@ -333,6 +333,7 @@ impl OllamaProvider {
         }
     }
 
+    #[must_use]
     pub fn with_endpoint(mut self, url: impl Into<String>) -> Self {
         self.endpoint = url.into();
         self
@@ -518,21 +519,25 @@ impl SpellChecker {
         }
     }
 
+    #[must_use]
     pub fn with_dictionary(mut self, dict: impl Dictionary + 'static) -> Self {
         self.dict = Box::new(dict);
         self
     }
 
+    #[must_use]
     pub fn with_llm(mut self, llm: impl LlmProvider + 'static) -> Self {
         self.llm = Some(Box::new(llm));
         self
     }
 
+    #[must_use]
     pub fn allow(mut self, word: impl Into<String>) -> Self {
         self.allowlist.insert(word.into().to_lowercase());
         self
     }
 
+    #[must_use]
     pub fn allow_all(mut self, words: impl IntoIterator<Item = impl Into<String>>) -> Self {
         for w in words {
             self.allowlist.insert(w.into().to_lowercase());

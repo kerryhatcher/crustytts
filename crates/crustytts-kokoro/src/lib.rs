@@ -39,6 +39,7 @@ impl KokoroOnnx {
     }
 
     /// Set the speaking rate. 1.0 is natural; higher is faster.
+    #[must_use]
     pub fn with_speed(mut self, speed: f32) -> Self {
         self.speed = speed.clamp(0.1, 5.0);
         self
