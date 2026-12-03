@@ -1,7 +1,7 @@
 # Builds crustytts binaries for Linux (x86_64), Windows (x86_64), and macOS (Apple Silicon)
 # and publishes them to a GitHub Release on tag push.
 #
-# Trigger: git tag v*
+# Trigger: git tag v*, or a pull request affecting release packaging
 # Output: three archive assets per release
 
 name: Release
@@ -10,6 +10,20 @@ on:
   push:
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/scripts/enrich_sbom.py'
+      - 'dist-workspace.toml'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'LICENSE*'
+      - 'README.md'
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -96,6 +110,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attest build provenance
+        if: github.event_name == 'push'
         uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
         with:
           subject-path: |
@@ -103,6 +118,7 @@ jobs:
             crustytts-${{ matrix.target }}.cdx.json
 
   release:
+    if: github.event_name == 'push'
     name: Publish release
     needs: build
     runs-on: ubuntu-latest
