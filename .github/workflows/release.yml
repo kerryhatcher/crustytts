@@ -82,7 +82,8 @@ jobs:
           tar czf ../../../crustytts-${{ matrix.target }}.tar.gz \
             crustytts \
             ../../../README.md \
-            ../../../LICENSE
+            ../../../LICENSE-MIT \
+            ../../../LICENSE-APACHE
         shell: bash
 
       - name: Package (zip)
@@ -92,7 +93,8 @@ jobs:
           7z a ../../../crustytts-${{ matrix.target }}.zip \
             crustytts.exe \
             ../../../README.md \
-            ../../../LICENSE
+            ../../../LICENSE-MIT \
+            ../../../LICENSE-APACHE
         shell: bash
 
       - name: Upload artifact
