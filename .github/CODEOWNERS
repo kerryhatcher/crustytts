@@ -1,0 +1,6 @@
+# Security-sensitive repository controls and release configuration.
+/.github/workflows/ @kerryhatcher
+/.github/CODEOWNERS @kerryhatcher
+/deny.toml @kerryhatcher
+/supply-chain/ @kerryhatcher
+/SECURITY.md @kerryhatcher
