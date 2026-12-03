@@ -35,7 +35,7 @@ jobs:
           python-version: '3.13'
       - name: Measure release script coverage
         run: |
-          python -m pip install coverage==7.11.3
+          python -m pip install --only-binary :all: coverage==7.11.3
           python -m coverage run --source=.github/scripts -m unittest discover -s .github/scripts -p 'test_*.py'
           python -m coverage xml -o coverage.xml
       - name: Cache SonarQube packages
