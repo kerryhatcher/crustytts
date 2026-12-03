@@ -58,7 +58,8 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     let mut spelled_out = Vec::new();
     let mut mappings = Vec::new();
 
-    for token in normalized.split_whitespace() {
+    let mut tokens = normalized.split_whitespace().peekable();
+    while let Some(token) = tokens.next() {
         if !prepared.is_empty() {
             prepared.push(' ');
         }
@@ -78,13 +79,18 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         if word.is_empty() || is_known_word(word) {
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
+            let separated_currency = matches!(token, "£" | "€")
+                && tokens
+                    .peek()
+                    .is_some_and(|next| Lexicon::is_number(split_affixes(next).0, true));
             let supported = |&c: &char| {
                 c.is_alphanumeric()
                     || NON_QUOTE_PUNCTS.contains(c)
                     || SUBTOKEN_JUNKS.contains(c)
                     || matches!(c, '(' | ')' | '"' | '`' | '$' | '%' | '&' | '+' | '@')
                     || matches!(c, '—' | '…' | '“' | '”' | '„' | '‘' | '’')
-                    || (matches!(c, '£' | '€') && Lexicon::is_number(word, true))
+                    || (matches!(c, '£' | '€')
+                        && (Lexicon::is_number(word, true) || separated_currency))
             };
             prepared.extend(leading.chars().filter(supported));
             prepared.extend(word.chars().filter(|&c| c.is_ascii() || supported(&c)));
@@ -808,6 +814,22 @@ mod tests {
             ("€20.50", "twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts"),
             ("£1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd pˈWndz"),
             ("€1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_matches_baseline() {
+        for (text, expected) in [
+            ("£ 20", "twˈɛnti pˈWndz"),
+            ("€ 20.50", "twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts"),
+            (
+                "Her rent is € 1,200.",
+                "hˌɜɹ ɹˈɛnt ɪz  wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz.",
+            ),
         ] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
