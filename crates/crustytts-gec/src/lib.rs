@@ -84,7 +84,7 @@ impl std::error::Error for GecError {}
 #[cfg(feature = "onnx")]
 mod onnx_impl {
     use super::*;
-    use ort::session::{builder::GraphOptimizationLevel, Session};
+    use ort::session::{Session, builder::GraphOptimizationLevel};
     use ort::value::Tensor;
     use std::path::Path;
     use std::sync::Mutex;

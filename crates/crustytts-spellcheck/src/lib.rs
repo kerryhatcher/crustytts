@@ -242,9 +242,9 @@ pub struct HarperChecker {
 #[cfg(feature = "harper")]
 impl HarperChecker {
     pub fn new() -> Self {
+        use harper_core::Dialect;
         use harper_core::linting::LintGroup;
         use harper_core::spell::FstDictionary;
-        use harper_core::Dialect;
 
         let dict = FstDictionary::curated();
         let linter = LintGroup::new_curated(dict, Dialect::American);
@@ -267,8 +267,8 @@ impl Default for HarperChecker {
 #[cfg(feature = "harper")]
 impl GrammarChecker for HarperChecker {
     fn correct(&self, text: &str) -> Result<String, String> {
-        use harper_core::linting::Linter;
         use harper_core::Document;
+        use harper_core::linting::Linter;
 
         let document = Document::new_curated(text, &self.parser);
         let lints = self

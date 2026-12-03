@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ort::session::{builder::GraphOptimizationLevel, Session};
+use ort::session::{Session, builder::GraphOptimizationLevel};
 use ort::value::Tensor;
 
 use crustytts_core::{Audio, Error, Synthesizer, Voice};

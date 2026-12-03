@@ -418,7 +418,7 @@ fn speak_kokoro(text: &str) -> anyhow::Result<()> {
     use crustytts_codespell::CodespellDict;
     use crustytts_core::{AudioSink, OovPhonemizer, ProofingPipeline, Synthesizer, Tokenizer};
     use crustytts_kokoro::KokoroOnnx;
-    use crustytts_phonemize::{phonemize_with_oov, CustomMapping, OllamaOovPhonemizer};
+    use crustytts_phonemize::{CustomMapping, OllamaOovPhonemizer, phonemize_with_oov};
     use crustytts_sentence::SentenceNormalizer;
     use crustytts_sink::AplaySink;
     use crustytts_spellcheck::{OllamaProvider, SpellChecker};
@@ -675,8 +675,8 @@ fn rotate_spellout_log(dir: &std::path::Path) {
     if let Ok(mut src) = fs::File::open(&stem) {
         let gz_path = stem.with_extension("jsonl.1.gz");
         if let Ok(dst) = fs::File::create(&gz_path) {
-            use flate2::write::GzEncoder;
             use flate2::Compression;
+            use flate2::write::GzEncoder;
             let mut encoder = GzEncoder::new(dst, Compression::default());
             let mut buf = Vec::new();
             if src.read_to_end(&mut buf).is_ok() {
