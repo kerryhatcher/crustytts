@@ -537,7 +537,10 @@ mod tests {
             let audio = tone(rate, 30.0, 0.5);
             let (pre_skip, _, seen) = decode_stream(encode_ogg_opus(&audio, 64).unwrap(), rate);
             let pages: Vec<&Seen> = seen.iter().filter(|p| p.last_in_page).collect();
-            assert!(pages.len() >= 4, "{rate} Hz: expected at least four audio pages");
+            assert!(
+                pages.len() >= 4,
+                "{rate} Hz: expected at least four audio pages"
+            );
             for pair in pages.windows(2) {
                 assert!(
                     pair[0].granule <= pair[1].granule,
@@ -627,29 +630,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[ignore = "requires membership in a group different from the test directory default"]
     fn overwrite_preserves_destination_group() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-        let primary = std::process::Command::new("id").arg("-g").output().unwrap();
-        assert!(primary.status.success());
-        let primary: u32 = String::from_utf8(primary.stdout)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let dir = TestDir::new();
+        let probe = dir.0.join("probe");
+        std::fs::write(&probe, b"").unwrap();
+        let default_group = std::fs::metadata(&probe).unwrap().gid();
         let groups = std::process::Command::new("id").arg("-G").output().unwrap();
         assert!(groups.status.success());
         let groups = String::from_utf8(groups.stdout).unwrap();
-        let Some(group) = groups
+        let group = groups
             .split_whitespace()
             .map(|g| g.parse::<u32>().unwrap())
-            .find(|&g| g != primary)
-        else {
-            eprintln!("skipping overwrite_preserves_destination_group: no supplementary group differs from the primary group");
-            return;
-        };
+            .find(|&g| g != default_group)
+            .expect("test requires membership in a group different from the test directory's default file group");
 
-        let dir = TestDir::new();
         let path = dir.0.join("group.wav");
         std::fs::write(&path, b"old").unwrap();
         std::os::unix::fs::chown(&path, None, Some(group)).unwrap();
