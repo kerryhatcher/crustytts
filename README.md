@@ -74,7 +74,7 @@ leaves it.
 | Rust toolchain | See `rust-toolchain.toml` |
 | [`just`](https://github.com/casey/just) | Runs the setup recipes |
 | Kokoro ONNX model | `onnx-community/Kokoro-82M-v1.0-ONNX` from HuggingFace, auto-detected |
-| [Ollama](https://ollama.com) | Defaults: `qwen3:8b` to summarize, `qwen3:0.6b` to spellcheck |
+| [Ollama](https://ollama.com) | Must be running locally for the summary hook. Defaults: `qwen3:8b` to summarize, `qwen3:0.6b` to spellcheck |
 | `aplay` (ALSA) | Audio output on Linux |
 
 **From source**
@@ -105,7 +105,7 @@ crustytts --transcript chat.jsonl --cwd /path/to/project
 (`~/.codex/hooks.json` when unset) and keeps existing handlers. Start a new
 Codex session, run `/hooks`, and trust the new hook before it can run.
 
-## ⚙️ Configuration
+## 🔧 Configuration
 
 | Variable | Default | Description |
 |---|---|---|
