@@ -31,7 +31,7 @@ fn model() -> Option<T5OnnxCorrector> {
 #[ignore = "needs CRUSTYTTS_GEC_MODEL"]
 fn corrects_subject_verb_agreement() {
     let Some(model) = model() else { return };
-    const PROMPT: &str = "Rewrite and fix: ";
+    const PROMPT: &str = "grammar: ";
     const INPUT: &str = "She go to the store every day.";
     let out = model.correct(INPUT).unwrap();
     assert_eq!(out, "She goes to the store every day.");

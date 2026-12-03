@@ -6,8 +6,6 @@
 //! # Model acquisition
 //!
 //! ```bash
-//! hf download TeXlyre/grammar-t5-small-onnx onnx/encoder_model.onnx onnx/decoder_model.onnx tokenizer.json \
-//!   --revision af3c4643569d421e8ac2b815e112c2150e56bf46 --local-dir ./models/grammar-t5-small-onnx
 //! hf download onnx-community/t5-base-grammar-correction-ONNX onnx/encoder_model.onnx onnx/decoder_model.onnx tokenizer.json \
 //!   --revision 9ca3b14b1021c3c87126bb1cf6b4b3847081fbe7 --local-dir ./models/t5-base-grammar-correction-ONNX
 //! ```
@@ -18,17 +16,21 @@
 //! `input_ids`, `encoder_attention_mask`, and `encoder_hidden_states`, and
 //! returns `logits`. Cache and merged decoder graphs are not supported.
 //!
-//! The default prompt is `Rewrite and fix: ` for the small model; for t5-base
-//! use `with_prefix("grammar: ")`. The full encoded input, including prompt
+//! The default prompt is `grammar: ` for the model above. For example,
+//! `She go to the store every day.` becomes `She goes to the store every day.`
+//! The full encoded input, including prompt
 //! and EOS, is rejected if it exceeds `max_input_length`; it is never truncated.
 //! Split long text into sentences before correction. Greedy decoding runs
 //! without a KV cache and may produce different results from beam search.
 //!
-//! ```rust,ignore
+//! ```rust,no_run
+//! # #[cfg(feature = "onnx")]
+//! # {
 //! use crustytts_gec::T5OnnxCorrector;
 //! use crustytts_core::ProofingStage;
-//! let gec = T5OnnxCorrector::load("models/grammar-t5-small-onnx").unwrap();
+//! let gec = T5OnnxCorrector::load("models/t5-base-grammar-correction-ONNX").unwrap();
 //! let corrected = gec.proof("She go to the store every day.");
+//! # }
 //! ```
 
 use crustytts_core::ProofingStage;
@@ -176,7 +178,7 @@ mod onnx_impl {
                 tokenizer,
                 max_input_length: 128,
                 max_output_length: 128,
-                prefix: "Rewrite and fix: ".into(),
+                prefix: "grammar: ".into(),
                 start_id,
                 eos_id,
                 error_fallbacks: AtomicU64::new(0),
