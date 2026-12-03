@@ -54,6 +54,9 @@ audit:
 deny:
     cargo deny check
 
+vet:
+    cargo vet --locked
+
 # Validate the Open Plugins manifest and plugin structure
 check-plugin:
     @echo "=== Plugin Structure ==="

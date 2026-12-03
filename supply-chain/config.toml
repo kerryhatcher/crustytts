@@ -1,0 +1,56 @@
+
+# cargo-vet config file
+
+[cargo-vet]
+version = "0.10"
+
+[imports.bytecode-alliance]
+url = "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/supply-chain/audits.toml"
+
+[imports.google]
+url = "https://raw.githubusercontent.com/google/supply-chain/main/audits.toml"
+
+[imports.mozilla]
+url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
+
+[policy.crustytts]
+audit-as-crates-io = false
+
+[policy.crustytts-chatspeak]
+audit-as-crates-io = false
+
+[policy.crustytts-codespell]
+audit-as-crates-io = false
+
+[policy.crustytts-core]
+audit-as-crates-io = false
+
+[policy.crustytts-gec]
+audit-as-crates-io = false
+
+[policy.crustytts-kokoro]
+audit-as-crates-io = false
+
+[policy.crustytts-normalize]
+audit-as-crates-io = false
+
+[policy.crustytts-phonemize]
+audit-as-crates-io = false
+
+[policy.crustytts-sentence]
+audit-as-crates-io = false
+
+[policy.crustytts-sink]
+audit-as-crates-io = false
+
+[policy.crustytts-spellcheck]
+audit-as-crates-io = false
+
+[policy.crustytts-summarize]
+audit-as-crates-io = false
+
+[policy.crustytts-tokenizer]
+audit-as-crates-io = false
+
+[policy.crustytts-voice]
+audit-as-crates-io = false
