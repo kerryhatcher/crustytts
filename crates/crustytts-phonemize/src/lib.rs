@@ -84,7 +84,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                     || SUBTOKEN_JUNKS.contains(c)
                     || matches!(c, '(' | ')' | '"' | '$' | '%' | '&' | '+' | '@')
                     || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
-                    || (matches!(c, '£' | '€') && word.chars().all(|c| c.is_ascii_digit()))
+                    || (matches!(c, '£' | '€') && Lexicon::is_number(word, true))
             };
             prepared.extend(leading.chars().filter(supported));
             prepared.extend(word.chars().filter(|&c| c.is_ascii() || supported(&c)));
@@ -783,6 +783,20 @@ mod tests {
             ("2 + 2", "tˈu plˈʌs tˈu"),
             ("C++", "sˈi plˈʌs plˈʌs"),
             ("hello @ world", "həlˈO æt wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn decimal_and_grouped_currency_match_baseline() {
+        for (text, expected) in [
+            ("£20.50", "twˈɛnti pˈWndz ænd fˈɪfti pˈɛns"),
+            ("€20.50", "twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts"),
+            ("£1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd pˈWndz"),
+            ("€1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz"),
         ] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
