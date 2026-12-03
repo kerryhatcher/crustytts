@@ -104,3 +104,9 @@ flate2 = "1.1"
 
 [lints]
 workspace = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = true

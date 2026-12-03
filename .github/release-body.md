@@ -24,6 +24,7 @@ downloaded ONNX Runtime components.
 # Extract
 tar xzf crustytts-*.tar.gz    # Linux / macOS
 unzip crustytts-*.zip          # Windows
+cd crustytts-<target-triple>
 
 # Set up the Claude Code Stop hook
 ./crustytts --setup

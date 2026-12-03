@@ -34,19 +34,16 @@ jobs:
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
-            strip: true
 
           - name: macOS Apple Silicon
             runner: macos-latest
             target: aarch64-apple-darwin
             archive: tar.gz
-            strip: true
 
           - name: Windows x86_64
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             archive: zip
-            strip: false
 
     steps:
       - name: Checkout
@@ -64,57 +61,29 @@ jobs:
       - name: Install release tools
         uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
-          tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10
+          tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,cargo-dist@0.34.0
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
 
-      - name: Build (release)
-        run: cargo auditable build --locked --release --target ${{ matrix.target }}
-        shell: bash
-
-      - name: Strip binary (Linux/macOS)
-        if: matrix.strip
+      - name: Build and package with cargo-dist
         run: |
-          binary="target/${{ matrix.target }}/release/crustytts"
-          if [ -f "$binary" ]; then
-            strip "$binary"
-            echo "Stripped $binary"
-          fi
+          cargo auditable build --locked --profile dist --target '${{ matrix.target }}' --workspace
+          dist build --artifacts=local --target '${{ matrix.target }}'
+          git diff --exit-code -- Cargo.lock
+          cp 'target/distrib/crustytts-${{ matrix.target }}.${{ matrix.archive }}' .
         shell: bash
 
       - name: Generate dependency SBOM
         run: |
           cargo cyclonedx --format json --spec-version 1.6 --describe binaries --target '${{ matrix.target }}' --target-in-filename
           git diff --exit-code -- Cargo.lock
-          binary='target/${{ matrix.target }}/release/crustytts'
+          binary='target/${{ matrix.target }}/dist/crustytts'
           if [ ! -f "$binary" ]; then binary="$binary.exe"; fi
           bom='crustytts-${{ matrix.target }}.cdx.json'
           mv 'crustytts_bin_${{ matrix.target }}.cdx.json' "$bom"
           python .github/scripts/enrich_sbom.py "$bom" "$binary"
-        shell: bash
-
-      - name: Package (tar.gz)
-        if: matrix.archive == 'tar.gz'
-        run: |
-          cd target/${{ matrix.target }}/release
-          tar czf ../../../crustytts-${{ matrix.target }}.tar.gz \
-            crustytts \
-            ../../../README.md \
-            ../../../LICENSE-MIT \
-            ../../../LICENSE-APACHE
-        shell: bash
-
-      - name: Package (zip)
-        if: matrix.archive == 'zip'
-        run: |
-          cd target/${{ matrix.target }}/release
-          7z a ../../../crustytts-${{ matrix.target }}.zip \
-            crustytts.exe \
-            ../../../README.md \
-            ../../../LICENSE-MIT \
-            ../../../LICENSE-APACHE
         shell: bash
 
       - name: Upload artifact
