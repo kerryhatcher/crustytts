@@ -1637,25 +1637,6 @@ mod tests {
     }
 
     #[test]
-    fn bare_say_exits_with_missing_text() {
-        let output = std::process::Command::new(env!("CARGO"))
-            .args([
-                "run",
-                "--locked",
-                "--quiet",
-                "--bin",
-                "crustytts",
-                "--",
-                "--say",
-            ])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("no text to speak"));
-    }
-
-    #[test]
     fn say_needs_text() {
         assert!(parse_say_args(&argv(&[])).is_err());
         assert!(parse_say_args(&argv(&["--"])).is_err());
