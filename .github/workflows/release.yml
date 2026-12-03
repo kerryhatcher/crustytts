@@ -82,12 +82,11 @@ jobs:
         with:
           python-version: '3.13'
 
-      # ort-sys 2.0.0-rc.12 expects these directories with Cargo 1.100's
-      # build output layout. The copied DLL is also required by the executable.
-      - name: Prepare ONNX Runtime directories (Windows)
+      # ort-sys currently expects Cargo's pre-1.100 build directory layout.
+      - name: Use legacy Cargo build layout on Windows
         if: runner.os == 'Windows'
         shell: bash
-        run: mkdir -p 'target/${{ matrix.target }}/dist/build/'{examples,deps}
+        run: echo "__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1" >> "$GITHUB_ENV"
 
       - name: Build and package with cargo-dist
         run: |
@@ -96,7 +95,7 @@ jobs:
           git diff --exit-code -- Cargo.lock
           cp 'target/distrib/crustytts-${{ matrix.target }}.${{ matrix.archive }}' .
           if [ '${{ runner.os }}' = 'Windows' ]; then
-            python .github/scripts/add_windows_dll.py 'crustytts-${{ matrix.target }}.zip' 'target/${{ matrix.target }}/dist/build/DirectML.dll'
+            python .github/scripts/add_windows_dll.py 'crustytts-${{ matrix.target }}.zip' 'target/${{ matrix.target }}/dist/DirectML.dll'
           fi
         shell: bash
 
