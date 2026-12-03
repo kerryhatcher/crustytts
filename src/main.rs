@@ -1386,6 +1386,23 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires a local Kokoro model and voice embedding"]
+    fn synthesizes_audio_with_real_kokoro_model() {
+        use crustytts_core::{Synthesizer, Tokenizer};
+        let model = std::env::var("CRUSTYTTS_ONNX_MODEL").expect("set CRUSTYTTS_ONNX_MODEL");
+        let voice_path = std::env::var("CRUSTYTTS_VOICE").expect("set CRUSTYTTS_VOICE");
+        let phonemes = crustytts_phonemize::phonemize("Hello world.");
+        let tokens = crustytts_tokenizer::KokoroTokenizer.encode(&phonemes.phonemes);
+        let voice = crustytts_voice::load_voice(voice_path).expect("load voice");
+        let synthesizer = crustytts_kokoro::KokoroOnnx::load(model).expect("load Kokoro model");
+        let audio = synthesizer
+            .synthesize(&tokens, &voice)
+            .expect("synthesize audio");
+        assert_ne!(audio.samples, [] as [f32; 0]);
+        assert!(audio.samples.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
     fn codex_stop_message_uses_nonempty_final_message() {
         let payload: HookPayload = serde_json::from_value(serde_json::json!({
             "hook_event_name": "Stop",

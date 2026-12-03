@@ -31,8 +31,10 @@ impl KokoroOnnx {
         let path = model_path.as_ref();
 
         let session = Session::builder()
-            .and_then(|b| b.with_optimization_level(GraphOptimizationLevel::Level3))
-            .and_then(|b| b.commit_from_file(path))
+            .map_err(|e| Error::Asset(format!("cannot initialize model {}: {e}", path.display())))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| Error::Asset(format!("cannot configure model {}: {e}", path.display())))?
+            .commit_from_file(path)
             .map_err(|e| Error::Asset(format!("cannot load model {}: {e}", path.display())))?;
 
         Ok(Self {

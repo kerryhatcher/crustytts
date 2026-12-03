@@ -122,11 +122,12 @@ mod onnx_impl {
 
             let load_session = |path: &Path| {
                 Session::builder()
-                    .and_then(|builder| {
-                        builder.with_optimization_level(GraphOptimizationLevel::Level3)
-                    })
-                    .and_then(|builder| builder.with_intra_threads(1))
-                    .and_then(|builder| builder.commit_from_file(path))
+                    .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?
+                    .with_optimization_level(GraphOptimizationLevel::Level3)
+                    .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?
+                    .with_intra_threads(1)
+                    .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?
+                    .commit_from_file(path)
                     .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))
             };
             let encoder = load_session(&encoder_path)?;
