@@ -31,6 +31,7 @@ pub struct ChatSpeakNormalizer {
 
 impl ChatSpeakNormalizer {
     /// Create a new normalizer with the built-in abbreviation and acronym tables.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             abbreviations: default_abbreviations(),
@@ -39,6 +40,7 @@ impl ChatSpeakNormalizer {
     }
 
     /// Add a custom abbreviation mapping.
+    #[must_use]
     pub fn with_abbreviation(mut self, short: &'static str, long: &'static str) -> Self {
         self.abbreviations.insert(short, long);
         self
@@ -48,6 +50,7 @@ impl ChatSpeakNormalizer {
     ///
     /// The acronym is stored lowercase for matching and the display form
     /// is used as the replacement.
+    #[must_use]
     pub fn with_acronym(mut self, lowercase: &'static str, display: &'static str) -> Self {
         self.acronyms.insert(lowercase, display);
         self
@@ -99,11 +102,11 @@ impl ChatSpeakNormalizer {
         // 1. Exact abbreviation match (case-insensitive)
         if let Some(expanded) = self.abbreviations.get(lower.as_str()) {
             // Preserve capitalization: if input was all-caps, output all-caps
-            if word.chars().all(|c| c.is_uppercase()) {
+            if word.chars().all(char::is_uppercase) {
                 return expanded.to_uppercase();
             }
             // If input was title-case, title-case the output
-            if word.chars().next().is_some_and(|c| c.is_uppercase()) {
+            if word.chars().next().is_some_and(char::is_uppercase) {
                 return titlecase_first(expanded);
             }
             return expanded.to_string();

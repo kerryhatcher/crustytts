@@ -11,7 +11,7 @@
 //!
 //! # Model acquisition
 //!
-//! Download a pre-converted ONNX model from HuggingFace:
+//! Download a pre-converted ONNX model from `HuggingFace`:
 //!
 //! ```bash
 //! # T5-small (~240MB) — recommended
@@ -83,7 +83,7 @@ impl std::error::Error for GecError {}
 
 #[cfg(feature = "onnx")]
 mod onnx_impl {
-    use super::*;
+    use super::{GecCorrector, GecError, ProofingStage};
     use ort::session::{Session, builder::GraphOptimizationLevel};
     use ort::value::Tensor;
     use std::path::Path;
@@ -165,14 +165,14 @@ mod onnx_impl {
                 .get_ids()
                 .iter()
                 .take(self.max_input_length)
-                .map(|&id| id as i64)
+                .map(|&id| i64::from(id))
                 .collect();
 
             let attention_mask: Vec<i64> = encoding
                 .get_attention_mask()
                 .iter()
                 .take(self.max_input_length)
-                .map(|&m| m as i64)
+                .map(|&m| i64::from(m))
                 .collect();
 
             // T5 emits logits, not token IDs. Greedily decode one token at a
@@ -248,6 +248,21 @@ mod onnx_impl {
         u32::try_from(next).map_err(|_| GecError::Inference("token ID exceeds u32".into()))
     }
 
+    impl GecCorrector for T5OnnxCorrector {
+        fn correct(&self, text: &str) -> Result<String, GecError> {
+            self.run_model(text)
+        }
+    }
+
+    impl ProofingStage for T5OnnxCorrector {
+        fn proof(&self, text: &str) -> String {
+            match self.correct(text) {
+                Ok(corrected) if !corrected.is_empty() => corrected,
+                _ => text.to_string(),
+            }
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::next_token;
@@ -264,21 +279,6 @@ mod onnx_impl {
         fn rejects_invalid_or_non_finite_logits() {
             assert!(next_token(&[1, 0, 3], &[0.0; 3]).is_err());
             assert!(next_token(&[1, 1, 3], &[f32::NAN; 3]).is_err());
-        }
-    }
-
-    impl GecCorrector for T5OnnxCorrector {
-        fn correct(&self, text: &str) -> Result<String, GecError> {
-            self.run_model(text)
-        }
-    }
-
-    impl ProofingStage for T5OnnxCorrector {
-        fn proof(&self, text: &str) -> String {
-            match self.correct(text) {
-                Ok(corrected) if !corrected.is_empty() => corrected,
-                _ => text.to_string(),
-            }
         }
     }
 }

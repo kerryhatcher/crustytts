@@ -15,7 +15,7 @@
 //!    already have; enable `ollama` for the bundled `OllamaProvider`.
 //! 4. **Grammar checking** — after spell correction, an optional
 //!    [`GrammarChecker`] applies rule-based grammar fixes. Enable `nlprule`
-//!    (LanguageTool rules) or `harper` (Harper grammar engine).
+//!    (`LanguageTool` rules) or `harper` (Harper grammar engine).
 //!
 //! # Features
 //!
@@ -23,7 +23,7 @@
 //!   `ollama`
 //! - `symspell` — frequency-weighted symmetric-delete spelling
 //! - `spellbook` — Hunspell-compatible dictionary with affix rules
-//! - `nlprule` — rule-based grammar checking via LanguageTool
+//! - `nlprule` — rule-based grammar checking via `LanguageTool`
 //! - `harper` — modern grammar + spelling engine from Automattic
 //! - `ollama` — `OllamaProvider`, an [`LlmProvider`] backed by a local Ollama
 //!   server. The only feature that pulls in an HTTP client (`reqwest`, and with
@@ -108,6 +108,7 @@ pub struct EmbeddedDictionary {
 }
 
 impl EmbeddedDictionary {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             words: embedded_words(),
@@ -157,6 +158,7 @@ impl SymSpellDict {
         Ok(Self { engine })
     }
 
+    #[must_use]
     pub fn suggest(&self, word: &str) -> Vec<String> {
         self.engine
             .lookup(word, symspell::Verbosity::Closest, 2)
@@ -191,6 +193,7 @@ impl SpellbookDict {
         Ok(Self { dict })
     }
 
+    #[must_use]
     pub fn suggest(&self, word: &str) -> Vec<String> {
         let mut suggestions = Vec::new();
         self.dict.suggest(word, &mut suggestions);
@@ -241,6 +244,7 @@ pub struct HarperChecker {
 
 #[cfg(feature = "harper")]
 impl HarperChecker {
+    #[must_use]
     pub fn new() -> Self {
         use harper_core::Dialect;
         use harper_core::linting::LintGroup;
@@ -334,6 +338,7 @@ impl OllamaProvider {
         self
     }
 
+    #[must_use]
     pub fn with_timeout(mut self, secs: u64) -> Self {
         self.timeout_secs = secs;
         self
@@ -504,6 +509,7 @@ impl Default for SpellChecker {
 }
 
 impl SpellChecker {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             dict: Box::new(EmbeddedDictionary::new()),
@@ -534,6 +540,7 @@ impl SpellChecker {
         self
     }
 
+    #[must_use]
     pub fn check(&self, text: &str) -> Vec<SpellIssue> {
         let mut issues = Vec::new();
 
@@ -544,8 +551,8 @@ impl SpellChecker {
             }
 
             let is_proper_noun = word.len() > 1
-                && word.chars().next().is_some_and(|c| c.is_uppercase())
-                && word.chars().skip(1).all(|c| c.is_lowercase());
+                && word.chars().next().is_some_and(char::is_uppercase)
+                && word.chars().skip(1).all(char::is_lowercase);
 
             let suggestion = if is_proper_noun {
                 None
@@ -568,6 +575,7 @@ impl SpellChecker {
         issues
     }
 
+    #[must_use]
     pub fn correct(&self, text: &str) -> String {
         let issues = self.check(text);
         apply_corrections(text, &issues)
@@ -648,13 +656,12 @@ impl SpellChecker {
         }
 
         // Step 2: run grammar checker and diff the result
-        if let Some(g) = grammar {
-            if let Ok(grammar_fixed) = g.correct(text) {
-                if grammar_fixed != text {
-                    let grammar_proposals = diff_proposals(text, &grammar_fixed);
-                    proposals.extend(grammar_proposals);
-                }
-            }
+        if let Some(g) = grammar
+            && let Ok(grammar_fixed) = g.correct(text)
+            && grammar_fixed != text
+        {
+            let grammar_proposals = diff_proposals(text, &grammar_fixed);
+            proposals.extend(grammar_proposals);
         }
 
         // Step 3: ask LLM to review ambiguous words (no suggestion from spellcheck)
@@ -895,10 +902,10 @@ fn parse_llm_spelling_response(json: &str, count: usize) -> Result<Vec<Option<St
         if s.index == 0 || s.index > count {
             continue;
         }
-        if s.action == "correct" {
-            if let Some(c) = s.correction {
-                result[s.index - 1] = Some(c);
-            }
+        if s.action == "correct"
+            && let Some(c) = s.correction
+        {
+            result[s.index - 1] = Some(c);
         }
     }
 
@@ -1053,13 +1060,13 @@ mod tests {
     fn allowlist_prevents_flagging() {
         let checker = SpellChecker::new().allow("kubernetes").allow("claude");
         let issues = checker.check("Claude deployed to kubernetes");
-        assert!(issues.is_empty());
+        assert_eq!(issues, [] as [SpellIssue; 0]);
     }
 
     #[test]
     fn handles_empty_text() {
         let checker = SpellChecker::new();
-        assert!(checker.check("").is_empty());
+        assert_eq!(checker.check(""), [] as [SpellIssue; 0]);
         assert_eq!(checker.correct(""), "");
     }
 
@@ -1119,7 +1126,7 @@ mod tests {
         }
         let checker = SpellChecker::new().with_dictionary(YesDict);
         let issues = checker.check("the quick brown fox");
-        assert!(issues.is_empty());
+        assert_eq!(issues, [] as [SpellIssue; 0]);
     }
 
     #[test]

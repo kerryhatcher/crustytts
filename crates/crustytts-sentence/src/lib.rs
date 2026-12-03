@@ -29,6 +29,7 @@ pub struct SentenceNormalizer {
 
 impl SentenceNormalizer {
     /// Create a new normalizer with the built-in question-word list.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             question_starters: default_question_starters(),
@@ -289,10 +290,10 @@ fn is_abbreviation_period(chars: &[char], period_pos: usize) -> bool {
 
 fn capitalize_first(text: &str) -> String {
     let mut chars: Vec<char> = text.chars().collect();
-    if let Some(first) = chars.first_mut() {
-        if first.is_lowercase() {
-            *first = first.to_uppercase().next().unwrap_or(*first);
-        }
+    if let Some(first) = chars.first_mut()
+        && first.is_lowercase()
+    {
+        *first = first.to_uppercase().next().unwrap_or(*first);
     }
     chars.into_iter().collect()
 }

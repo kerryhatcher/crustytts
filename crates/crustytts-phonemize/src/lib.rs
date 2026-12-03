@@ -29,6 +29,7 @@ use std::sync::Mutex;
 ///
 /// This is a convenience wrapper for [`phonemize_with_oov`] with no OOV handler.
 /// Unknown words are spelled out letter by letter.
+#[must_use]
 pub fn phonemize(text: &str) -> Outcome {
     phonemize_with_oov(text, None)
 }
@@ -73,20 +74,20 @@ fn phonemize_with_engine(
 
         // Try the OOV handler before falling back to letter spelling
         let mut handled = false;
-        if let Some(handler) = oov {
-            if let Some(phonemes) = handler.phonemize_oov(word) {
-                let trimmed = phonemes.trim().to_string();
-                if !trimmed.is_empty() {
-                    // Insert one known placeholder word so the G2P output keeps
-                    // the same token count. Spelling the OOV word into multiple
-                    // letter tokens leaves trailing letters behind when the
-                    // single original token is replaced in pass 3.
-                    oov_replacements.push((token_idx, format!("{leading}{trimmed}{trailing}")));
-                    prepared.push_str(leading);
-                    prepared.push_str("test");
-                    prepared.push_str(trailing);
-                    handled = true;
-                }
+        if let Some(handler) = oov
+            && let Some(phonemes) = handler.phonemize_oov(word)
+        {
+            let trimmed = phonemes.trim().to_string();
+            if !trimmed.is_empty() {
+                // Insert one known placeholder word so the G2P output keeps
+                // the same token count. Spelling the OOV word into multiple
+                // letter tokens leaves trailing letters behind when the
+                // single original token is replaced in pass 3.
+                oov_replacements.push((token_idx, format!("{leading}{trimmed}{trailing}")));
+                prepared.push_str(leading);
+                prepared.push_str("test");
+                prepared.push_str(trailing);
+                handled = true;
             }
         }
 
@@ -103,8 +104,7 @@ fn phonemize_with_engine(
     // Pass 2: run the G2P engine on the prepared text (with spelled-out placeholders)
     let raw_phonemes = engine
         .convert(&prepared)
-        .map(|p| p.trim().to_string())
-        .unwrap_or_default();
+        .map_or_default(|p| p.trim().to_string());
 
     // Pass 3: stitch OOV phonemes into the G2P output, replacing the
     // spelled-out-letter phonemes for those tokens.
@@ -141,6 +141,7 @@ fn stitch_oov_phonemes(raw: &str, replacements: &[(usize, String)]) -> String {
 }
 
 /// Convenience wrapper returning just the phoneme string.
+#[must_use]
 pub fn phonemize_str(text: &str) -> String {
     phonemize(text).phonemes
 }
@@ -266,7 +267,7 @@ impl OovPhonemizer for OllamaOovPhonemizer {
         let phonemes = match result {
             Ok(Some(p)) => {
                 // Basic validation: must contain at least some phoneme characters
-                if p.chars().any(|c| c.is_alphabetic()) {
+                if p.chars().any(char::is_alphabetic) {
                     Some(p)
                 } else {
                     None
@@ -317,6 +318,7 @@ pub struct CustomMapping {
 
 impl CustomMapping {
     /// Create an empty custom mapping.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             map: std::collections::HashMap::new(),
@@ -326,6 +328,7 @@ impl CustomMapping {
     /// Create a custom mapping from an existing word-to-phoneme map.
     ///
     /// Keys should be lowercase words; lookups are case-insensitive.
+    #[must_use]
     pub fn from_map(map: std::collections::HashMap<String, String>) -> Self {
         Self { map }
     }
@@ -345,6 +348,7 @@ impl CustomMapping {
     }
 
     /// Builder-style: add a mapping and return `self`.
+    #[must_use]
     pub fn with_mapping(mut self, word: &str, phonemes: &str) -> Self {
         self.insert(word, phonemes);
         self
@@ -421,11 +425,13 @@ impl CustomMapping {
     }
 
     /// The number of entries in this mapping.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
     /// Whether the mapping is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
@@ -499,7 +505,7 @@ mod tests {
     #[test]
     fn known_words_are_untouched_by_the_safety_net() {
         let out = phonemize("Claude finished the task");
-        assert!(out.spelled_out.is_empty());
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
         assert_eq!(out.phonemes, "klˈɔd fˈɪnəʃt ðə tˈæsk");
     }
 
@@ -542,7 +548,7 @@ mod tests {
     #[test]
     fn handles_empty_and_punctuation_only_input() {
         assert_eq!(phonemize("").phonemes, "");
-        assert!(phonemize("...").spelled_out.is_empty());
+        assert_eq!(phonemize("...").spelled_out, [] as [std::string::String; 0]);
     }
 
     // ── CustomMapping tests ──────────────────────────────────────────────────
@@ -602,7 +608,7 @@ mod tests {
         map.insert("tokio".into(), "tˈOkiO".into());
         let mapping = CustomMapping::from_map(map);
         let out = phonemize_with_oov("tokio runtime", Some(&mapping));
-        assert!(out.spelled_out.is_empty());
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -619,7 +625,7 @@ mod tests {
         mapping.extend([("kubernetes", "kjˈubɚnɛtɪs"), ("nginx", "ˈɛnʤənˈɛks")]);
         assert_eq!(mapping.len(), 2);
         let out = phonemize_with_oov("kubernetes nginx", Some(&mapping));
-        assert!(out.spelled_out.is_empty());
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
     }
 
     #[test]

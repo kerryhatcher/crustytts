@@ -126,6 +126,7 @@ pub struct ProofingPipeline {
 
 impl ProofingPipeline {
     /// Create an empty pipeline.
+    #[must_use]
     pub fn new() -> Self {
         Self { stages: Vec::new() }
     }
@@ -137,6 +138,7 @@ impl ProofingPipeline {
     }
 
     /// Run all stages in order.
+    #[must_use]
     pub fn run(&self, text: &str) -> String {
         self.stages
             .iter()
@@ -163,6 +165,7 @@ pub struct Audio {
 
 impl Audio {
     /// Playback length in seconds.
+    #[must_use]
     pub fn duration_secs(&self) -> f32 {
         if self.sample_rate == 0 {
             return 0.0;
@@ -171,6 +174,7 @@ impl Audio {
     }
 
     /// Samples as little-endian bytes, the layout most audio tools expect.
+    #[must_use]
     pub fn to_le_bytes(&self) -> Vec<u8> {
         self.samples.iter().flat_map(|s| s.to_le_bytes()).collect()
     }
@@ -192,6 +196,7 @@ impl Voice {
     /// The row appropriate for an utterance of `token_count` tokens.
     ///
     /// Clamped to the last row, since real utterances can exceed the table.
+    #[must_use]
     pub fn row_for(&self, token_count: usize) -> &[f32] {
         let idx = token_count.min(self.rows.len().saturating_sub(1));
         &self.rows[idx]

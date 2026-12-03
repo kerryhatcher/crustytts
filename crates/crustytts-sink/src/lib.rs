@@ -24,6 +24,7 @@ impl Default for AplaySink {
 }
 
 impl AplaySink {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -88,6 +89,7 @@ pub struct CaptureSink {
 }
 
 impl CaptureSink {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
