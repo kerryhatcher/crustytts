@@ -62,6 +62,17 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         }
 
         let (word, leading, trailing) = split_affixes(token);
+        // Input must never reach the converter as one of its override keys.
+        if SENTINELS
+            .iter()
+            .any(|(key, _)| word.eq_ignore_ascii_case(key))
+        {
+            spelled_out.push(word.to_string());
+            prepared.push_str(leading);
+            prepared.push_str(&spaced_letters(word));
+            prepared.push_str(trailing);
+            continue;
+        }
         if word.is_empty() || is_known_word(word) {
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
@@ -644,6 +655,21 @@ mod tests {
         let out = phonemize_with_oov("nginx kubernetesx", Some(&mapping));
         assert_eq!(out.phonemes, "ˈɛn ʤˈi ˌI ˈɛn ˈɛks mˈæpɪŋ");
         assert_eq!(out.spelled_out, ["nginx"]);
+    }
+
+    #[test]
+    fn input_sentinel_cannot_consume_mapping() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        let key = "CrUsTyTtSpLaCeHoLdErCoNsOnAnT";
+        let alone = phonemize(key);
+        assert!(!alone.phonemes.is_empty());
+        assert_ne!(alone.phonemes, "k");
+        let combined = phonemize_with_oov(&format!("{key} kubernetesx"), Some(&mapping));
+        assert_eq!(combined.phonemes, format!("{} mˈæpɪŋ", alone.phonemes));
+        assert_eq!(combined.spelled_out, [key]);
+        let bare = phonemize("crustyttsplaceholderconsonant");
+        assert_eq!(bare.phonemes, alone.phonemes);
+        assert_eq!(bare.spelled_out, ["crustyttsplaceholderconsonant"]);
     }
 
     #[test]
