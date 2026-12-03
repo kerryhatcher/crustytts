@@ -2,6 +2,7 @@
 name = "crustytts-codespell"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Codespell dictionary integration: direct typo→correction lookup for TTS proofreading"
@@ -10,3 +11,6 @@ categories = ["text-processing"]
 
 [dependencies]
 crustytts-core.workspace = true
+
+[lints]
+workspace = true

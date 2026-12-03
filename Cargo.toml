@@ -18,8 +18,12 @@ members = [
 [workspace.package]
 version = "0.4.0"
 edition = "2021"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/kerryhatcher/crustytts"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
 [workspace.dependencies]
 # ── external ───────────────────────────────────────────────────────────────
@@ -57,6 +61,7 @@ crustytts-codespell = { version = "0.4.0", path = "crates/crustytts-codespell" }
 name = "crustytts"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Claude Code Stop hook TTS announcer — summarizes session transcripts and speaks them aloud via Kokoro-82M neural TTS. No Python, no cloud, no API keys."
@@ -91,3 +96,6 @@ crustytts-sentence.workspace = true
 crustytts-gec.workspace = true
 crustytts-codespell.workspace = true
 flate2 = "1.1"
+
+[lints]
+workspace = true

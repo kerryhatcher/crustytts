@@ -2,6 +2,7 @@
 name = "crustytts-tokenizer"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Kokoro-82M phoneme-to-token-id mapping with compile-time embedded vocabulary."
@@ -11,3 +12,6 @@ categories = ["text-processing"]
 [dependencies]
 crustytts-core.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -2,6 +2,7 @@
 name = "crustytts-gec"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "T5-small ONNX grammar error correction for TTS proofreading"
@@ -20,3 +21,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 ort = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
+
+[lints]
+workspace = true
