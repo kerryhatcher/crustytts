@@ -56,6 +56,8 @@ Heteronyms resolve by grammatical role ("I read it yesterday" → /ɹɛd/, "I wi
 
 ## Commands
 
+For Ogg output, `--ogg-bitrate` sets the Opus bitrate in kbit/s; it defaults to 64 kbit/s.
+
 ```bash
 # Run the Stop hook (foreground test)
 just run
@@ -66,6 +68,9 @@ just say "Your text here"
 # Write speech to a file instead of playing it (format from the extension: .wav or .ogg)
 crustytts --say --output speech.wav "Your text here"
 crustytts --say --output speech.ogg --ogg-bitrate 48 "Your text here"
+
+# Speak text that begins with --
+crustytts --say -- --verbose
 
 # Summarize and speak a transcript file
 cargo run --release -- --transcript ~/.local/share/cherrypi/logs/chat.jsonl --cwd /path/to/project
