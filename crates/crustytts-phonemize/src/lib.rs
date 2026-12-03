@@ -77,6 +77,14 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             continue;
         }
         if word.is_empty() || is_known_word(word) {
+            // Keep grave-wrapped symbol groups intact: stripping the grave can
+            // expose symbols that voice-g2p would otherwise leave silent.
+            if (leading.contains('`') || trailing.contains('`'))
+                && token.chars().any(|c| matches!(c, '%' | '&' | '+' | '@'))
+            {
+                prepared.push_str(token);
+                continue;
+            }
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
             let separated_currency = word.is_empty()
@@ -887,6 +895,18 @@ mod tests {
         for (text, expected) in [
             ("Try `help` for more.", "tɹˈI hˈɛlp fɔɹ mˈɔɹ."),
             ("hello ` world", "həlˈO “ wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn grave_wrapped_symbols_remain_silent() {
+        for (text, expected) in [
+            ("Try `C++` for more.", "tɹˈI  fɔɹ mˈɔɹ."),
+            ("C++", "sˈi plˈʌs plˈʌs"),
         ] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
