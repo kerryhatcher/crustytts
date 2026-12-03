@@ -7,6 +7,14 @@ import json
 from pathlib import Path
 
 
+def confined_path(path: Path, root: Path) -> Path:
+    """Resolve an existing path and reject paths outside the workspace."""
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(root.resolve(strict=True)):
+        raise ValueError(f"path is outside the workspace: {path}")
+    return resolved
+
+
 def enrich(bom: dict, binary: Path) -> dict:
     metadata = bom.setdefault("metadata", {})
     metadata["authors"] = [{"name": "Kerry Hatcher"}]
@@ -34,10 +42,15 @@ def main() -> None:
     parser.add_argument("bom", type=Path)
     parser.add_argument("binary", type=Path)
     args = parser.parse_args()
-    with args.bom.open(encoding="utf-8") as file:
+    try:
+        bom_path = confined_path(args.bom, Path.cwd())
+        binary_path = confined_path(args.binary, Path.cwd())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    with bom_path.open(encoding="utf-8") as file:
         bom = json.load(file)
-    with args.bom.open("w", encoding="utf-8") as file:
-        json.dump(enrich(bom, args.binary), file, indent=2)
+    with bom_path.open("w", encoding="utf-8") as file:
+        json.dump(enrich(bom, binary_path), file, indent=2)
         file.write("\n")
 
 
