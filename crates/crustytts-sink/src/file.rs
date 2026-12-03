@@ -96,17 +96,24 @@ fn write_atomic(
     let (temp, mut file) = loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let temp = dir.join(format!(".crustytts-{}-{id}.tmp", std::process::id()));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&temp) {
             Ok(file) => break (temp, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
     };
-    let result = write(&mut file);
+    let result = write(&mut file).and_then(|()| match std::fs::metadata(path) {
+        Ok(metadata) => file.set_permissions(metadata.permissions()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    });
     drop(file);
     let result = result.and_then(|()| std::fs::rename(&temp, path));
     if result.is_err() {
@@ -547,6 +554,21 @@ mod tests {
     fn wav_lengths_include_header_overhead() {
         assert!(wav_lengths((u32::MAX as usize - 36) / 2).is_ok());
         assert!(wav_lengths((u32::MAX as usize - 36) / 2 + 1).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overwrite_preserves_private_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new();
+        let path = dir.0.join("private.wav");
+        std::fs::write(&path, b"old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_atomic(&path, |file| file.write_all(b"new")).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]
