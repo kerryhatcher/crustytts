@@ -1579,11 +1579,6 @@ mod tests {
         }
     }
 
-    /// A path whose directory exists, so parsing does not reject it.
-    fn temp_file(name: &str) -> PathBuf {
-        env::temp_dir().join(name)
-    }
-
     #[test]
     fn say_plain_text_plays_and_joins_words() {
         let a = parse_say_args(&argv(&["hello", "there"])).unwrap();
@@ -1594,7 +1589,8 @@ mod tests {
 
     #[test]
     fn say_output_and_bitrate_parse() {
-        let path = temp_file("clip.ogg");
+        let dir = TestDir::new();
+        let path = dir.0.join("clip.ogg");
         let a = parse_say_args(&argv(&[
             "--output",
             path.to_str().unwrap(),
@@ -1631,7 +1627,8 @@ mod tests {
 
     #[test]
     fn say_rejects_repeated_options() {
-        let path = temp_file("clip.wav");
+        let dir = TestDir::new();
+        let path = dir.0.join("clip.wav");
         let p = path.to_str().unwrap();
         assert!(parse_say_args(&argv(&["--output", p, "--output", p, "hi"])).is_err());
     }
@@ -1669,8 +1666,9 @@ mod tests {
 
     #[test]
     fn say_bitrate_must_match_the_output_format() {
-        let wav = temp_file("clip.wav");
-        let ogg = temp_file("clip.ogg");
+        let dir = TestDir::new();
+        let wav = dir.0.join("clip.wav");
+        let ogg = dir.0.join("clip.ogg");
         // Silently ignored before this check; now an error.
         assert!(parse_say_args(&argv(&[
             "--output",
