@@ -109,6 +109,14 @@ fn write_atomic(
         return Err(io::Error::other("too many symbolic links"));
     }
     let path = target.as_path();
+    match std::fs::metadata(path) {
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(io::Error::other("destination is not a regular file"));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -613,6 +621,32 @@ mod tests {
             .file_type()
             .is_symlink());
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_to_fifo_is_rejected_without_changes() {
+        use std::os::unix::fs::{symlink, FileTypeExt};
+        let dir = TestDir::new();
+        let fifo = dir.0.join("fifo");
+        let link = dir.0.join("clip.wav");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        symlink("fifo", &link).unwrap();
+        assert!(write_file(&tone(24_000, 0.1, 0.5), &link, EncodeOptions::default()).is_err());
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("fifo"));
+        assert!(std::fs::symlink_metadata(&fifo)
+            .unwrap()
+            .file_type()
+            .is_fifo());
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
     }
 
     #[test]
