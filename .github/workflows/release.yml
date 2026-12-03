@@ -23,6 +23,10 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       matrix:
         include:
@@ -97,6 +101,11 @@ jobs:
           path: crustytts-${{ matrix.target }}.${{ matrix.archive }}
           if-no-files-found: error
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: crustytts-${{ matrix.target }}.${{ matrix.archive }}
+
   release:
     name: Publish release
     needs: build
@@ -119,6 +128,11 @@ jobs:
       - name: List artifacts
         run: ls -lh dist/
         shell: bash
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum crustytts-* > SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

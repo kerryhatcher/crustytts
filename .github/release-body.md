@@ -10,6 +10,10 @@ Text-to-speech notifications for AI coding agents using Kokoro ONNX TTS.
 | macOS | Apple Silicon | `crustytts-aarch64-apple-darwin.tar.gz` |
 | Windows | x86_64 | `crustytts-x86_64-pc-windows-msvc.zip` |
 
+Download `SHA256SUMS` along with the archives and verify them on Linux with
+`sha256sum --ignore-missing -c SHA256SUMS`. Verify an archive's GitHub build
+provenance with `gh attestation verify <archive> --repo kerryhatcher/crustytts`.
+
 ## Usage
 
 ```bash
