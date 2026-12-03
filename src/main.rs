@@ -487,6 +487,11 @@ fn parse_say_args(args: &[String]) -> anyhow::Result<SayArgs> {
     match &output {
         Some(path) => {
             let format = crustytts_sink::FileFormat::from_path(path)?;
+            anyhow::ensure!(
+                !path.is_dir(),
+                "output path {} is a directory",
+                path.display()
+            );
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
                 anyhow::ensure!(
                     dir.is_dir(),
@@ -1617,6 +1622,23 @@ mod tests {
             .join("crustytts-no-such-dir")
             .join("clip.wav");
         assert!(parse_say_args(&argv(&["--output", missing.to_str().unwrap(), "hi"])).is_err());
+    }
+
+    #[test]
+    fn say_rejects_existing_output_directory() {
+        let path = env::temp_dir().join(format!(
+            "crustytts-directory-{}-{}.wav",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let error = parse_say_args(&argv(&["--output", path.to_str().unwrap(), "hi"])).unwrap_err();
+        assert!(error.to_string().contains(&path.display().to_string()));
+        assert!(error.to_string().contains("is a directory"));
+        std::fs::remove_dir(&path).unwrap();
     }
 
     #[test]
