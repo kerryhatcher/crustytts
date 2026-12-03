@@ -87,7 +87,8 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                 c.is_alphanumeric()
                     || NON_QUOTE_PUNCTS.contains(c)
                     || SUBTOKEN_JUNKS.contains(c)
-                    || matches!(c, '(' | ')' | '"' | '`' | '$' | '%' | '&' | '+' | '@')
+                    || matches!(c, '(' | ')' | '"' | '$' | '%' | '&' | '+' | '@')
+                    || (c == '`' && word.is_empty())
                     || matches!(c, '—' | '…' | '“' | '”' | '„' | '‘' | '’')
                     || (matches!(c, '£' | '€')
                         && (Lexicon::is_number(word, true) || separated_currency))
@@ -843,6 +844,18 @@ mod tests {
         for (text, expected) in [("“hello„", "“həlˈO”"), ("“kubernetesx„", "“mˈæpɪŋ”")]
         {
             let out = phonemize_with_oov(text, Some(&mapping));
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn attached_grave_accents_preserve_known_words() {
+        for (text, expected) in [
+            ("Try `help` for more.", "tɹˈI hˈɛlp fɔɹ mˈɔɹ."),
+            ("hello ` world", "həlˈO “ wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
         }
