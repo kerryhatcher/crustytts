@@ -92,11 +92,18 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                 if !trimmed.is_empty() {
                     // The sentinel is standalone: grouped tokens bypass overrides.
                     // Unsupported affixes have no spoken output.
-                    prepared.extend(leading.chars().filter(|c| matches!(c, '(' | '"' | '“')));
+                    prepared.extend(
+                        leading
+                            .chars()
+                            .filter(|c| matches!(c, '(' | '"' | '“' | '‘')),
+                    );
                     let (sentinel, prefix) = sentinel_for(&trimmed);
                     prepared.push_str(sentinel);
                     prepared.extend(trailing.chars().filter(|c| {
-                        matches!(c, ')' | '"' | '”' | ',' | '.' | '!' | '?' | ':' | ';')
+                        matches!(
+                            c,
+                            ')' | '"' | '”' | '’' | ',' | '.' | '!' | '?' | ':' | ';' | '…' | '—'
+                        )
                     }));
                     mappings.push((trimmed, prefix));
                     handled = true;
@@ -679,6 +686,23 @@ mod tests {
             let out = phonemize_with_oov(text, Some(&mapping));
             assert_eq!(out.phonemes, "mˈæpɪŋ", "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn mapping_preserves_supported_pause_and_quote_affixes() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for (known, mapped, known_expected, mapped_expected) in [
+            ("hello…", "kubernetesx…", "həlˈO…", "mˈæpɪŋ…"),
+            ("hello—", "kubernetesx—", "həlˈO—", "mˈæpɪŋ—"),
+            ("‘hello’", "‘kubernetesx’", "“həlˈO”", "“mˈæpɪŋ”"),
+            ("(hello),", "(kubernetesx),", "(həlˈO),", "(mˈæpɪŋ),"),
+            ("“hello”", "“kubernetesx”", "“həlˈO”", "“mˈæpɪŋ”"),
+        ] {
+            assert_eq!(phonemize(known).phonemes, known_expected);
+            let out = phonemize_with_oov(mapped, Some(&mapping));
+            assert_eq!(out.phonemes, mapped_expected, "input: {mapped}");
+            assert!(out.spelled_out.is_empty());
         }
     }
 
