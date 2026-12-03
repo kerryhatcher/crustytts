@@ -34,6 +34,7 @@ ci: fmt lint test doc
 
 fmt:
     cargo fmt --all -- --check
+    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 test:
     cargo nextest run --workspace --all-features --locked

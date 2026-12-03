@@ -14,7 +14,9 @@ Download `SHA256SUMS` along with the archives and verify them on Linux with
 `sha256sum --ignore-missing -c SHA256SUMS`. Verify an archive's GitHub build
 provenance with `gh attestation verify <archive> --repo kerryhatcher/crustytts`.
 Each target also has a CycloneDX dependency SBOM (`.cdx.json`) and the binary
-contains dependency metadata readable by `cargo audit bin`.
+contains dependency metadata readable by `cargo audit bin`. The SBOM records
+the binary hash and identifies known gaps, including system libraries and
+downloaded ONNX Runtime components.
 
 ## Usage
 
