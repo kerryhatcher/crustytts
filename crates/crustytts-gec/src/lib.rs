@@ -84,15 +84,17 @@ impl std::error::Error for GecError {}
 #[cfg(feature = "onnx")]
 mod onnx_impl {
     use super::*;
-    use ort::{inputs, Environment, GraphOptimizationLevel, Session, SessionBuilder};
-    use std::sync::OnceLock;
+    use ort::session::{builder::GraphOptimizationLevel, Session};
+    use ort::value::Tensor;
+    use std::path::Path;
+    use std::sync::Mutex;
     use tokenizers::Tokenizer;
 
     /// A grammar error corrector backed by a T5-small ONNX model.
     ///
     /// Loads the model once and reuses it for all corrections. Thread-safe.
     pub struct T5OnnxCorrector {
-        session: Session,
+        session: Mutex<Session>,
         tokenizer: Tokenizer,
         max_input_length: usize,
         max_output_length: usize,
@@ -116,16 +118,7 @@ mod onnx_impl {
                 ));
             }
 
-            // ONNX Runtime environment (one-time init)
-            static ENV: OnceLock<Environment> = OnceLock::new();
-            let env = ENV.get_or_init(|| {
-                Environment::builder()
-                    .with_name("crustytts-gec")
-                    .build()
-                    .expect("failed to create ONNX environment")
-            });
-
-            let session = SessionBuilder::new(env)
+            let session = Session::builder()
                 .map_err(|e| GecError::ModelLoad(e.to_string()))?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| GecError::ModelLoad(e.to_string()))?
@@ -138,7 +131,7 @@ mod onnx_impl {
                 .map_err(|e| GecError::ModelLoad(format!("tokenizer: {e}")))?;
 
             Ok(Self {
-                session,
+                session: Mutex::new(session),
                 tokenizer,
                 max_input_length: 128,
                 max_output_length: 128,
@@ -182,47 +175,41 @@ mod onnx_impl {
                 .map(|&m| m as i64)
                 .collect();
 
-            // Decoder start token (T5 uses 0 as pad/start)
-            let decoder_input_ids: Vec<i64> = vec![0];
-
-            // Reshape to [1, seq_len]
-            let input_len = input_ids.len();
-            let mask_len = attention_mask.len();
-
-            let input_tensor = ort::Tensor::from_shape_vec((1, input_len), input_ids)
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let mask_tensor = ort::Tensor::from_shape_vec((1, mask_len), attention_mask)
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let decoder_tensor = ort::Tensor::from_shape_vec((1, 1), decoder_input_ids)
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            // Run inference
-            let outputs = self
+            // T5 emits logits, not token IDs. Greedily decode one token at a
+            // time until EOS or the configured output limit is reached.
+            let mut decoder_ids = vec![0_i64];
+            let mut output_ids = Vec::new();
+            let mut session = self
                 .session
-                .run(
-                    inputs![
-                        "input_ids" => input_tensor,
-                        "attention_mask" => mask_tensor,
-                        "decoder_input_ids" => decoder_tensor,
-                    ]
-                    .map_err(|e| GecError::Inference(e.to_string()))?,
-                )
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            // Extract output token ids
-            let output_name = outputs
-                .iter()
-                .next()
-                .map(|o| o.0.to_string())
-                .ok_or_else(|| GecError::Inference("no output from model".into()))?;
-
-            let output_tensor = outputs[&*output_name]
-                .try_extract_tensor::<i64>()
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let output_ids: Vec<i64> = output_tensor.iter().copied().collect();
+                .lock()
+                .map_err(|_| GecError::Inference("model session lock poisoned".into()))?;
+            for _ in 0..self.max_output_length {
+                let input = Tensor::from_array(([1, input_ids.len()], input_ids.clone()))
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let mask = Tensor::from_array(([1, attention_mask.len()], attention_mask.clone()))
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let decoder = Tensor::from_array(([1, decoder_ids.len()], decoder_ids.clone()))
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let outputs = session
+                    .run(ort::inputs![
+                        "input_ids" => input,
+                        "attention_mask" => mask,
+                        "decoder_input_ids" => decoder,
+                    ])
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let logits = outputs
+                    .get("logits")
+                    .ok_or_else(|| GecError::Inference("model has no logits output".into()))?;
+                let (shape, values) = logits
+                    .try_extract_tensor::<f32>()
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let next = next_token(shape, values)?;
+                if next == 1 {
+                    break;
+                }
+                output_ids.push(next);
+                decoder_ids.push(i64::from(next));
+            }
 
             // Decode
             let output_text = self
@@ -239,6 +226,44 @@ mod onnx_impl {
                 .to_string();
 
             Ok(cleaned)
+        }
+    }
+
+    fn next_token(shape: &[i64], values: &[f32]) -> Result<u32, GecError> {
+        let vocabulary_size = match shape {
+            [1, sequence, vocabulary] if *sequence > 0 && *vocabulary > 0 => {
+                usize::try_from(*vocabulary).ok()
+            }
+            _ => None,
+        }
+        .filter(|&size| size <= values.len())
+        .ok_or_else(|| GecError::Inference("invalid logits shape".into()))?;
+        let next = values[values.len() - vocabulary_size..]
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| value.is_finite())
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(index, _)| index)
+            .ok_or_else(|| GecError::Inference("logits contain no finite values".into()))?;
+        u32::try_from(next).map_err(|_| GecError::Inference("token ID exceeds u32".into()))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::next_token;
+
+        #[test]
+        fn selects_token_from_last_decoder_step() {
+            assert_eq!(
+                next_token(&[1, 2, 3], &[9.0, 1.0, 2.0, 0.0, 3.0, 2.0]).unwrap(),
+                1
+            );
+        }
+
+        #[test]
+        fn rejects_invalid_or_non_finite_logits() {
+            assert!(next_token(&[1, 0, 3], &[0.0; 3]).is_err());
+            assert!(next_token(&[1, 1, 3], &[f32::NAN; 3]).is_err());
         }
     }
 
