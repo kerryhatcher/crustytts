@@ -19,6 +19,8 @@
 //! ```
 
 use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
@@ -161,6 +163,10 @@ fn g2p_config() -> G2PConfig {
 // Private-use marker is absent from the Kokoro vocabulary and survives the
 // two legacy substitutions (ɾ -> T and ʔ -> t) in voice-g2p.
 const MARKER: char = '\u{e000}';
+#[cfg(test)]
+static G2P_INITIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(test)]
+static LEXICON_INITIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
 const SENTINELS: [(&str, char); 4] = [
     ("crustyttsplaceholderconsonant", 'k'),
     ("crustyttsplaceholdervowel", 'a'),
@@ -189,6 +195,8 @@ fn sentinel_for(phonemes: &str) -> (&'static str, char) {
 fn g2p() -> &'static G2P {
     static INSTANCE: OnceLock<G2P> = OnceLock::new();
     INSTANCE.get_or_init(|| {
+        #[cfg(test)]
+        G2P_INITIALIZATIONS.fetch_add(1, Ordering::SeqCst);
         let overrides = SENTINELS
             .iter()
             .map(|(word, prefix)| {
@@ -503,7 +511,11 @@ impl OovPhonemizer for CustomMapping {
 /// Check dictionary membership without invoking the G2P fallback.
 fn is_known_word(word: &str) -> bool {
     static LEXICON: OnceLock<Lexicon> = OnceLock::new();
-    let lexicon = LEXICON.get_or_init(Lexicon::new);
+    let lexicon = LEXICON.get_or_init(|| {
+        #[cfg(test)]
+        LEXICON_INITIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+        Lexicon::new()
+    });
     // The lexicon also resolves inflections and numbers without espeak.
     fn resolves(lexicon: &Lexicon, word: &str) -> bool {
         lexicon.is_known(word, "")
@@ -668,6 +680,18 @@ mod tests {
         let out = phonemize_with_oov("nginx kubernetesx", Some(&mapping));
         assert_eq!(out.phonemes, "ˈɛn ʤˈi ˌI ˈɛn ˈɛks mˈæpɪŋ");
         assert_eq!(out.spelled_out, ["nginx"]);
+    }
+
+    #[test]
+    fn mapped_conversions_initialize_caches_once() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for text in ["kubernetesx", "hello kubernetesx", "42 kubernetesx"] {
+            assert!(phonemize_with_oov(text, Some(&mapping))
+                .phonemes
+                .contains("mˈæpɪŋ"));
+        }
+        assert_eq!(G2P_INITIALIZATIONS.load(Ordering::SeqCst), 1);
+        assert_eq!(LEXICON_INITIALIZATIONS.load(Ordering::SeqCst), 1);
     }
 
     #[test]
