@@ -91,20 +91,17 @@ fn write_atomic(
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut target = path.to_path_buf();
     for _ in 0..40 {
-        match std::fs::read_link(&target) {
-            Ok(link) => {
+        match std::fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let link = std::fs::read_link(&target)?;
                 target = if link.is_absolute() {
                     link
                 } else {
                     target.parent().unwrap_or(Path::new(".")).join(link)
                 };
             }
-            Err(e)
-                if e.kind() == io::ErrorKind::InvalidInput
-                    || e.kind() == io::ErrorKind::NotFound =>
-            {
-                break
-            }
+            Ok(_) => break,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
             Err(e) => return Err(e),
         }
     }
@@ -616,6 +613,15 @@ mod tests {
             .file_type()
             .is_symlink());
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn write_file_overwrites_existing_regular_wav() {
+        let dir = TestDir::new();
+        let path = dir.0.join("clip.wav");
+        std::fs::write(&path, b"old").unwrap();
+        write_file(&tone(24_000, 0.1, 0.5), &path, EncodeOptions::default()).unwrap();
+        assert_eq!(&std::fs::read(&path).unwrap()[..4], b"RIFF");
     }
 
     #[test]
