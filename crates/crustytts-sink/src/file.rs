@@ -576,8 +576,14 @@ mod tests {
 
     #[test]
     fn wav_lengths_include_header_overhead() {
-        assert!(wav_lengths((u32::MAX as usize - 36) / 2).is_ok());
-        assert!(wav_lengths((u32::MAX as usize - 36) / 2 + 1).is_err());
+        let riff_limit = (u32::MAX as usize - 36) / 2;
+        let capacity_limit = (usize::MAX - 44) / 2;
+        let limit = riff_limit.min(capacity_limit);
+        assert!(wav_lengths(limit).is_ok());
+        assert!(wav_lengths(limit + 1).is_err());
+        if riff_limit < capacity_limit {
+            assert!(wav_lengths(riff_limit + 1).is_err());
+        }
     }
 
     #[cfg(unix)]
