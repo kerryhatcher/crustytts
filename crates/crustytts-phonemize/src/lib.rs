@@ -208,6 +208,10 @@ impl OllamaOovPhonemizer {
 #[cfg(feature = "oov-llm")]
 impl OovPhonemizer for OllamaOovPhonemizer {
     fn phonemize_oov(&self, word: &str) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct OllamaResponse {
+            response: Option<String>,
+        }
         // Check cache first
         {
             let cache = self.cache.lock().ok()?;
@@ -251,11 +255,6 @@ impl OovPhonemizer for OllamaOovPhonemizer {
                 }))
                 .send()
                 .map_err(|e| format!("Ollama request failed: {e}"))?;
-
-            #[derive(serde::Deserialize)]
-            struct OllamaResponse {
-                response: Option<String>,
-            }
 
             let body: OllamaResponse = resp
                 .json()

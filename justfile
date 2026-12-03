@@ -30,7 +30,7 @@ build:
     cargo build --locked --release
 
 # Run the same formatting and workspace test checks used by CI.
-ci: fmt test doc
+ci: fmt lint test doc
 
 fmt:
     cargo fmt --all -- --check
@@ -43,7 +43,7 @@ test-workspace:
     cargo test --workspace --all-features --locked
 
 lint:
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked

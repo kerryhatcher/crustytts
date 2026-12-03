@@ -132,6 +132,10 @@ fn titlecase_first(s: &str) -> String {
 
 // ── abbreviation tables ────────────────────────────────────────────────────────
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the table is grouped by abbreviation category"
+)]
 fn default_abbreviations() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
 
@@ -307,6 +311,10 @@ fn default_abbreviations() -> HashMap<&'static str, &'static str> {
     m
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the table is grouped by acronym category"
+)]
 fn default_acronyms() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
 

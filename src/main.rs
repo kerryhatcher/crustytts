@@ -413,6 +413,10 @@ fn speak(text: &str) {
 ///
 /// Custom phoneme mappings are loaded from `CRUSTYTTS_CUSTOM_PHONEMES` env var (JSON file).
 /// When set, those mappings are checked before the OOV LLM handler.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the ordered speech pipeline is kept together"
+)]
 fn speak_kokoro(text: &str) -> anyhow::Result<()> {
     use crustytts_chatspeak::ChatSpeakNormalizer;
     use crustytts_codespell::CodespellDict;
@@ -426,8 +430,25 @@ fn speak_kokoro(text: &str) -> anyhow::Result<()> {
     use crustytts_voice::load_voice;
     use std::sync::OnceLock;
 
-    // ── Pre-processing pipeline: chatspeak → sentence → codespell ──
     static PREPROCESS: OnceLock<ProofingPipeline> = OnceLock::new();
+    static SPELLCHECK: OnceLock<SpellChecker> = OnceLock::new();
+    static OOV: OnceLock<OllamaOovPhonemizer> = OnceLock::new();
+    static CUSTOM_PHONEMES: OnceLock<Option<CustomMapping>> = OnceLock::new();
+
+    struct ChainedOov<'a> {
+        custom: &'a Option<CustomMapping>,
+        llm: &'a OllamaOovPhonemizer,
+    }
+    impl OovPhonemizer for ChainedOov<'_> {
+        fn phonemize_oov(&self, word: &str) -> Option<String> {
+            self.custom
+                .as_ref()
+                .and_then(|m| m.phonemize_oov(word))
+                .or_else(|| self.llm.phonemize_oov(word))
+        }
+    }
+
+    // ── Pre-processing pipeline: chatspeak → sentence → codespell ──
     let preprocess = PREPROCESS.get_or_init(|| {
         ProofingPipeline::new()
             .push(ChatSpeakNormalizer::new())
@@ -439,7 +460,6 @@ fn speak_kokoro(text: &str) -> anyhow::Result<()> {
         log(&format!("  preprocess: \"{text}\" -> \"{preprocessed}\""));
     }
 
-    static SPELLCHECK: OnceLock<SpellChecker> = OnceLock::new();
     let spellcheck = SPELLCHECK.get_or_init(|| {
         SpellChecker::new()
             .allow("kubernetes")
@@ -456,11 +476,9 @@ fn speak_kokoro(text: &str) -> anyhow::Result<()> {
             .with_llm(OllamaProvider::new(spellcheck_model()).with_timeout(5))
     });
 
-    static OOV: OnceLock<OllamaOovPhonemizer> = OnceLock::new();
     let oov = OOV.get_or_init(|| OllamaOovPhonemizer::new(spellcheck_model()).with_timeout(5));
 
     // ── Custom phoneme mappings (loaded once from CRUSTYTTS_CUSTOM_PHONEMES) ──
-    static CUSTOM_PHONEMES: OnceLock<Option<CustomMapping>> = OnceLock::new();
     let custom = CUSTOM_PHONEMES.get_or_init(|| {
         let env_path = std::env::var("CRUSTYTTS_CUSTOM_PHONEMES").ok()?;
         match CustomMapping::from_json_file(&env_path) {
@@ -481,18 +499,6 @@ fn speak_kokoro(text: &str) -> anyhow::Result<()> {
     });
 
     // Build the OOV handler chain: custom mappings → LLM fallback
-    struct ChainedOov<'a> {
-        custom: &'a Option<CustomMapping>,
-        llm: &'a OllamaOovPhonemizer,
-    }
-    impl OovPhonemizer for ChainedOov<'_> {
-        fn phonemize_oov(&self, word: &str) -> Option<String> {
-            self.custom
-                .as_ref()
-                .and_then(|m| m.phonemize_oov(word))
-                .or_else(|| self.llm.phonemize_oov(word))
-        }
-    }
     let handler = ChainedOov { custom, llm: oov };
 
     let corrected = match spellcheck.correct_with_llm(&preprocessed) {
@@ -571,6 +577,10 @@ fn ensure_spellout_dir() -> std::io::Result<PathBuf> {
 }
 
 /// Format the current UTC time as an ISO 8601 string (no extra deps needed).
+#[expect(
+    clippy::many_single_char_names,
+    reason = "variables follow the civil date conversion algorithm"
+)]
 fn utc_iso_now() -> String {
     let dur = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -583,10 +593,10 @@ fn utc_iso_now() -> String {
     let s = rem % 60;
 
     // Days to date (civil-from-rd algorithm, no leap-second tables)
-    let z = days as i64 + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let z = i64::try_from(days).unwrap_or(i64::MAX - 719_468) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -599,6 +609,7 @@ fn utc_iso_now() -> String {
 
 /// Write a single JSONL entry recording a spelled-out utterance.
 fn log_spelled_out(original_text: &str, outcome: &Outcome) {
+    use std::io::Write;
     if outcome.spelled_out.is_empty() {
         return;
     }
@@ -627,8 +638,6 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
         "phonemes": outcome.phonemes,
     });
 
-    use std::io::Write;
-
     match std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -639,7 +648,10 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
             let _ = writeln!(fh, "{line}");
         }
         Err(e) => {
-            log(&format!("spellout: cannot write to {log_path:?}: {e}"));
+            log(&format!(
+                "spellout: cannot write to {}: {e}",
+                log_path.display()
+            ));
         }
     }
 }
@@ -761,6 +773,8 @@ fn proof_test(text: &str) {
     use crustytts_spellcheck::{GrammarChecker, HarperChecker, OllamaProvider, SpellChecker};
     use std::sync::OnceLock;
 
+    static ENGINE: OnceLock<SpellChecker> = OnceLock::new();
+
     println!("input:  {text}");
 
     // ── Stage 1: Chat-speak abbreviation expansion + acronym capitalization ──
@@ -788,7 +802,6 @@ fn proof_test(text: &str) {
     }
 
     // ── Stage 4: Spellcheck + grammar + LLM final decision ──
-    static ENGINE: OnceLock<SpellChecker> = OnceLock::new();
     let checker = ENGINE.get_or_init(|| {
         SpellChecker::new()
             .allow("kubernetes")
@@ -892,9 +905,7 @@ fn cherrypi_log_path() -> Option<String> {
 
 /// Handle a `CherryPi` hook invocation: read unified log, filter by workspace, speak.
 fn handle_cherrypi_hook(current_dir: &str) {
-    let log_path = if let Some(p) = cherrypi_log_path() {
-        p
-    } else {
+    let Some(log_path) = cherrypi_log_path() else {
         log("cherrypi: cannot locate chat.jsonl — skipping");
         return;
     };
@@ -1008,13 +1019,12 @@ fn merge_codex_hook(root: &mut serde_json::Value) -> anyhow::Result<usize> {
     let mut changes = 0;
 
     for entry in entries.iter_mut() {
-        let hook_list = match entry
+        let Some(hook_list) = entry
             .as_object_mut()
             .and_then(|entry| entry.get_mut("hooks"))
             .and_then(serde_json::Value::as_array_mut)
-        {
-            Some(hooks) => hooks,
-            None => continue,
+        else {
+            continue;
         };
 
         for hook in hook_list.iter_mut() {
@@ -1145,26 +1155,23 @@ fn setup_hook() -> anyhow::Result<()> {
     let mut updated = 0;
 
     for entry in entries.iter_mut() {
-        let hook_list = match entry
+        let Some(hook_list) = entry
             .as_object_mut()
             .and_then(|e| e.get_mut("hooks"))
             .and_then(|h| h.as_array_mut())
-        {
-            Some(h) => h,
-            None => continue,
+        else {
+            continue;
         };
 
         for hook in hook_list.iter_mut() {
-            let obj = match hook.as_object_mut() {
-                Some(o) => o,
-                None => continue,
+            let Some(obj) = hook.as_object_mut() else {
+                continue;
             };
             if obj.get("type").and_then(|v| v.as_str()) != Some("command") {
                 continue;
             }
-            let cmd = match obj.get("command").and_then(|v| v.as_str()) {
-                Some(c) => c,
-                None => continue,
+            let Some(cmd) = obj.get("command").and_then(|v| v.as_str()) else {
+                continue;
             };
             if !(cmd.contains("crustytts") || cmd.contains("claude-stop-tts")) {
                 continue;
@@ -1199,6 +1206,10 @@ fn setup_hook() -> anyhow::Result<()> {
 
 // ── entry point ─────────────────────────────────────────────────────────────────
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the command dispatcher keeps hook modes in priority order"
+)]
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = env::args().collect();
 

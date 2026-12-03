@@ -371,6 +371,10 @@ impl OllamaProvider {
 #[cfg(feature = "ollama")]
 impl LlmProvider for OllamaProvider {
     fn review_words(&self, text: &str, words: &[&str]) -> Result<Vec<Option<String>>, String> {
+        #[derive(Deserialize)]
+        struct OllamaResponse {
+            response: Option<String>,
+        }
         if words.is_empty() {
             return Ok(Vec::new());
         }
@@ -416,11 +420,6 @@ impl LlmProvider for OllamaProvider {
             .send()
             .map_err(|e| format!("Ollama request failed: {e}"))?;
 
-        #[derive(Deserialize)]
-        struct OllamaResponse {
-            response: Option<String>,
-        }
-
         let body: OllamaResponse = resp
             .json()
             .map_err(|e| format!("Ollama response parse failed: {e}"))?;
@@ -430,6 +429,10 @@ impl LlmProvider for OllamaProvider {
     }
 
     fn review_proposals(&self, text: &str, proposals: &[Proposal]) -> Result<Vec<bool>, String> {
+        #[derive(Deserialize)]
+        struct OllamaResponse {
+            response: Option<String>,
+        }
         if proposals.is_empty() {
             return Ok(Vec::new());
         }
@@ -487,11 +490,6 @@ impl LlmProvider for OllamaProvider {
             }))
             .send()
             .map_err(|e| format!("Ollama request failed: {e}"))?;
-
-        #[derive(Deserialize)]
-        struct OllamaResponse {
-            response: Option<String>,
-        }
 
         let body: OllamaResponse = resp
             .json()
