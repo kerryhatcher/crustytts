@@ -1,42 +1,133 @@
-# crustytts
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg">
+    <img src="assets/header.svg" alt="crustytts: local text-to-speech for AI coding agents" width="720">
+  </picture>
+</p>
 
-**Local text-to-speech notifications for AI coding agents.**
+<p align="center">
+  <a href="https://github.com/kerryhatcher/crustytts/actions/workflows/ci.yml"><img src="https://github.com/kerryhatcher/crustytts/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/version-0.4.0-2F5D46" alt="Version 0.4.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B8F4E" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/rust-2021-6B4F3A" alt="Rust 2021 edition">
+  <img src="https://img.shields.io/badge/runs-100%25%20local-D4A24C" alt="Runs 100% local">
+</p>
 
-crustytts is a Claude Code and Codex Stop hook that summarizes the completed response using a local Ollama model and speaks it aloud via Kokoro TTS (82M-parameter neural model on ONNX Runtime).
+**crustytts** is a Rust Stop hook for Claude Code and Codex that summarizes
+each finished response with a local Ollama model and speaks it aloud with
+Kokoro neural TTS. No Python, no cloud services, no API keys.
 
-**No Python. No cloud services. No API keys.** Everything runs locally on your machine.
+<p align="center">
+  <img src="assets/logo.svg" alt="crustytts pine tree logo" width="96">
+</p>
 
-## Quick Start
+## 🌲 Features
+
+- **🔒 Fully local** — Ollama for summaries, Kokoro-82M on ONNX Runtime for voice
+- **⚡ Returns in milliseconds** — the hook spawns a detached child, so your
+  terminal never waits on speech
+- **🪝 Claude Code and Codex** — one binary, two Stop hook setups
+- **🗣️ Careful pronunciation** — heteronyms resolve by grammatical role
+  ("I read it yesterday" vs "I will read it")
+- **🔤 Never silently drops words** — unknown words are spelled out
+- **🧩 Modular** — thirteen focused crates in one Cargo workspace
+- **🔌 Open Plugins package** — hooks, a skill, a slash command and an agent
+  in [`plugin/`](plugin/)
+
+## 🚀 Quick Start
 
 ```bash
-# Install
+git clone https://github.com/kerryhatcher/crustytts
+cd crustytts
 cargo install --path .
-
-# Configure the Claude Code Stop hook
-just setup
-
-# Or configure the Codex Stop hook
-crustytts --setup-codex
-
-# Test it
-just say "Hello, I am ready."
+just setup                      # Claude Code Stop hook
+just say "Hello, I am ready."   # hear it
 ```
 
-## How It Works
+For Codex, run `crustytts --setup-codex` instead of `just setup`.
 
-crustytts is a self-contained Rust binary that:
+## 📑 Table of Contents
 
-1. **Hooks into Claude Code or Codex** via the Stop event — fires when the agent finishes a turn
-2. **Reads the Claude transcript** or Codex's stable `last_assistant_message` hook field
-3. **Summarizes** the last exchange using a local Ollama model
-4. **Synthesizes speech** via Kokoro ONNX TTS
-5. **Plays audio** through `aplay`
+- [Why](#-why)
+- [Installation](#-installation)
+- [Usage](#-usage)
+- [Configuration](#-configuration)
+- [How it works](#-how-it-works)
+- [Plugin](#-plugin)
+- [Crates](#-crates)
+- [Contributing](#-contributing)
+- [License](#-license)
 
-### Architecture
+## 🌱 Why
 
-The binary uses a self-spawning pattern: the first invocation reads stdin, writes Claude Code's expected control JSON, spawns a detached child with `--background`, and exits in milliseconds. The child does all the heavy work without blocking the terminal.
+Coding agents finish work while you are in another window. A short spoken
+summary tells you the turn is done and what happened, without reading a
+transcript. crustytts does this on your own machine, so nothing you work on
+leaves it.
 
-### Pronunciation Pipeline
+## 📦 Installation
+
+**Prerequisites**
+
+| Requirement | Notes |
+|---|---|
+| Rust toolchain | See `rust-toolchain.toml` |
+| [`just`](https://github.com/casey/just) | Runs the setup recipes |
+| Kokoro ONNX model | `onnx-community/Kokoro-82M-v1.0-ONNX` from HuggingFace, auto-detected |
+| [Ollama](https://ollama.com) | Must be running locally for the summary hook. Defaults: `qwen3:8b` to summarize, `qwen3:0.6b` to spellcheck |
+| `aplay` (ALSA) | Audio output on Linux |
+
+**From source**
+
+```bash
+cargo install --path .   # or: just install
+```
+
+## 🎧 Usage
+
+```bash
+just say "Your text here"                  # speak text, skip transcript + Ollama
+just run                                   # run the hook in the foreground
+just setup                                 # configure the Claude Code hook
+just setup-codex                           # add the Codex hook, keep existing hooks
+just build                                 # release build only
+```
+
+Try the pipeline stages directly:
+
+```bash
+crustytts --spellcheck "Some text with typos"
+crustytts --proof "Text to proofread"      # spellcheck, grammar, then LLM
+crustytts --transcript chat.jsonl --cwd /path/to/project
+```
+
+`--setup-codex` merges a `Stop` handler into `$CODEX_HOME/hooks.json`
+(`~/.codex/hooks.json` when unset) and keeps existing handlers. Start a new
+Codex session, run `/hooks`, and trust the new hook before it can run.
+
+## 🔧 Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `CLAUDE_TTS_VOICE` | `af_heart` | Kokoro voice ID |
+| `CLAUDE_TTS_LLM` | `qwen3:8b` | Ollama model for summarization |
+| `CLAUDE_TTS_SPELLCHECK_LLM` | `qwen3:0.6b` | Ollama model for spellcheck |
+| `CRUSTYTTS_VOICE` | auto-detected | Path to the voice `.bin` file |
+| `CRUSTYTTS_ONNX_MODEL` | auto-detected | Path to the Kokoro `.onnx` file |
+
+## 🔬 How it works
+
+1. **Hook** — the agent's Stop event fires crustytts.
+2. **Read** — Claude Code gives a transcript path. Codex gives
+   `last_assistant_message`. CherryPi's unified log is filtered by `--cwd`.
+3. **Detach** — the first process writes the control JSON, spawns a
+   `--background` child and exits.
+4. **Summarize** — a local Ollama model condenses the last exchange.
+5. **Speak** — text is cleaned, phonemized, synthesized by Kokoro and played
+   through `aplay`.
+
+<details>
+<summary>Pronunciation pipeline</summary>
 
 ```
 Text → ChatSpeak Normalizer → Sentence Normalizer → Codespell
@@ -44,168 +135,61 @@ Text → ChatSpeak Normalizer → Sentence Normalizer → Codespell
      → Kokoro Tokenizer → Kokoro ONNX → Audio
 ```
 
-Heteronyms resolve by grammatical role ("I read it yesterday" → /ɹɛd/, "I will read it" → /ɹid/). Unknown words are spelled out rather than dropped.
+</details>
 
-## Prerequisites
+## 🔌 Plugin
 
-- **crustytts binary** installed on PATH (`just setup` handles this)
-- **Kokoro ONNX model** — `onnx-community/Kokoro-82M-v1.0-ONNX` from HuggingFace (auto-detected)
-- **Ollama** running locally (defaults: `qwen3:8b` for summarization, `qwen3:0.6b` for spellcheck)
-- **aplay** (ALSA) for audio output on Linux
+[`plugin/`](plugin/) is an [Open Plugins](https://open-plugins.com/) package
+that Claude Code, CherryPi and other conformant tools can load.
 
-## Commands
-
-```bash
-# Run the Stop hook (foreground test)
-just run
-
-# Speak arbitrary text (bypasses transcript + Ollama)
-just say "Your text here"
-
-# Summarize and speak a transcript file
-cargo run --release -- --transcript ~/.local/share/cherrypi/logs/chat.jsonl --cwd /path/to/project
-
-# Test spellchecker
-cargo run --release -- --spellcheck "Some text with typos"
-
-# Full proof pipeline (spellcheck → grammar → LLM)
-cargo run --release -- --proof "Text to proofread"
-
-# Configure the Claude Code hook
-just setup
-
-# Configure the Codex hook without replacing existing hooks
-just setup-codex
-
-# Install binary to PATH
-just install
-
-# Build only
-just build
-```
-
-## Environment Variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `CLAUDE_TTS_VOICE` | `af_heart` | Kokoro voice ID |
-| `CLAUDE_TTS_LLM` | `qwen3:8b` | Ollama model for summarization |
-| `CLAUDE_TTS_SPELLCHECK_LLM` | `qwen3:0.6b` | Ollama model for spellcheck |
-| `CRUSTYTTS_VOICE` | auto-detected | Path to voice `.bin` file |
-| `CRUSTYTTS_ONNX_MODEL` | auto-detected | Path to Kokoro `.onnx` file |
-
-## Open Plugins
-
-crustytts includes an [Open Plugins](https://open-plugins.com/) format plugin at `./plugin/` that Claude Code, CherryPi, and other conformant tools can consume directly.
-
-### Plugin components
-
-| Component | Description |
+| Component | Purpose |
 |---|---|
-| **Stop Hook** | Reads the session transcript, summarizes the last exchange via Ollama, and speaks the summary. |
-| **Session End Hook** | Same transcript-summarize-speak pipeline on session end. |
-| **TTS Skill** | Teaches the agent about crustytts capabilities and when to use them. |
-| **`/crustytts:speak`** | Slash command to speak arbitrary text aloud. |
-| **TTS Speaker Agent** | A specialized sub-agent for TTS announcements. |
-
-### How the transcript pipeline works
-
-The hooks use the `--transcript` flag to read a JSONL transcript file and run the full summarize+speak pipeline:
-
-| Tool | Transcript source | Filtering |
-|---|---|---|
-| **Claude Code** | Per-session JSONL file (path from stdin) | One file = one session, no filtering needed |
-| **Codex** | `last_assistant_message` from Stop hook stdin | No transcript parsing; Codex rollout JSONL is intentionally not treated as a stable interface |
-| **CherryPi** | Unified `~/.local/share/cherrypi/logs/chat.jsonl` | Filtered by `--cwd` — only entries matching the current working directory |
-
-### Usage with Claude Code
+| Stop hook | Summarize the last exchange and speak it |
+| Session End hook | Same pipeline when a session ends |
+| TTS skill | Teaches the agent what crustytts can do |
+| `/crustytts:speak` | Speak arbitrary text |
+| TTS Speaker agent | Sub-agent for TTS announcements |
 
 ```bash
 claude --plugin-dir ./plugin
-```
-
-### Usage with Codex
-
-```bash
-crustytts --setup-codex
-```
-
-This safely merges a crustytts `Stop` handler into `$CODEX_HOME/hooks.json` (or
-`~/.codex/hooks.json` when `CODEX_HOME` is unset) and preserves existing events
-and handlers. Start a new Codex session, run `/hooks`, and review and trust the
-new hook before it can run.
-
-### Usage with CherryPi
-
-```bash
 cherrypi --plugin-dir ./plugin
+just check-plugin    # validate the manifest and hooks
 ```
 
-Or symlink into CherryPi's plugin directory:
+## 🧱 Crates
 
-```bash
-ln -s /path/to/crustytts/plugin /path/to/CherryPi/plugins/crustytts
-```
-
-### Plugin structure
-
-```
-plugin/
-├── .plugin/
-│   └── plugin.json              # Open Plugins v1.0.0 manifest
-├── hooks/
-│   └── hooks.json                 # Stop + SessionEnd hook config
-│                                  # Uses --transcript + --cwd for CherryPi
-├── skills/
-│   └── tts/
-│       └── SKILL.md               # TTS capability skill
-├── commands/
-│   └── speak.md                   # TTS speak command
-├── agents/
-│   └── tts-speaker.md              # TTS sub-agent
-├── rules/
-│   └── announce-completions.mdc   # TTS usage rule
-├── README.md
-└── LICENSE
-```
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│  Claude Code                                             │
-│  ┌──────────────┐    Stop event    ┌──────────────────┐ │
-│  │ AI Agent      │ ──────────────► │ crustytts binary  │ │
-│  │               │ ◄────────────── │                   │ │
-│  │               │  {"continue":   │ 1. Read transcript│ │
-│  │               │   true}         │ 2. Summarize (LLM)│ │
-│  └──────────────┘                  │ 3. Phonemize      │ │
-│                                    │ 4. Synthesize     │ │
-│                                    │ 5. Play audio     │ │
-│                                    └──────────────────┘ │
-└─────────────────────────────────────────────────────────┘
-```
-
-## Crates
-
-crustytts is a Rust workspace with modular crates:
-
-| Crate | Description |
+| Crate | Role |
 |---|---|
-| `crustytts-core` | Core traits: Synthesizer, Tokenizer, AudioSink, ProofingPipeline |
+| `crustytts-core` | Traits: Synthesizer, Tokenizer, AudioSink, ProofingPipeline |
 | `crustytts-kokoro` | Kokoro ONNX TTS engine |
 | `crustytts-tokenizer` | Kokoro phoneme tokenizer |
 | `crustytts-phonemize` | Misaki phonemizer with OOV LLM fallback |
 | `crustytts-voice` | Voice embedding loader |
-| `crustytts-sink` | Audio playback (aplay) |
+| `crustytts-sink` | Audio playback via `aplay` |
 | `crustytts-normalize` | Text normalization |
 | `crustytts-sentence` | Sentence boundary detection |
 | `crustytts-summarize` | LLM summarization client |
-| `crustytts-spellcheck` | Spellchecker with LLM support |
+| `crustytts-spellcheck` | Spellchecker with optional Ollama provider |
 | `crustytts-codespell` | Codespell dictionary integration |
 | `crustytts-chatspeak` | Chat-speak abbreviation expansion |
 | `crustytts-gec` | Grammar error correction |
 
-## License
+Pronunciation fixes in progress are tracked in [TARGETS.md](TARGETS.md).
 
-MIT
+## 🤝 Contributing
+
+Issues and pull requests are welcome at
+[kerryhatcher/crustytts](https://github.com/kerryhatcher/crustytts/issues).
+Build with `cargo build --release` and run `cargo test --workspace` before
+you open a PR.
+
+## 📄 License
+
+[MIT](LICENSE) © Kerry Hatcher
+
+## 🙏 Acknowledgements
+
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) for the voice model
+- [Misaki](https://github.com/hexgrad/misaki) for the pronunciation dictionary
+- [ONNX Runtime](https://onnxruntime.ai/) via the [`ort`](https://crates.io/crates/ort) crate
+- [Ollama](https://ollama.com) for local LLM serving
