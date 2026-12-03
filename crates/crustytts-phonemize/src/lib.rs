@@ -19,6 +19,9 @@
 //! ```
 
 use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
+use std::sync::OnceLock;
+use voice_g2p::lexicon::Lexicon;
+use voice_g2p::token::TokenContext;
 
 #[cfg(feature = "oov-llm")]
 use std::collections::HashMap;
@@ -56,7 +59,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         }
 
         let (word, leading, trailing) = split_affixes(token);
-        if word.is_empty() || phonemize_word(word).is_some() {
+        if word.is_empty() || is_known_word(word) {
             prepared.push_str(token);
             token_idx += 1;
             continue;
@@ -426,11 +429,25 @@ impl OovPhonemizer for CustomMapping {
 
 // ── internals ───────────────────────────────────────────────────────────────────
 
-/// Phonemize one word, returning `None` if the dictionary had nothing for it.
-fn phonemize_word(word: &str) -> Option<String> {
-    let phonemes = voice_g2p::english_to_phonemes(word).ok()?;
-    let phonemes = phonemes.trim();
-    (!phonemes.is_empty()).then(|| phonemes.to_string())
+/// Check dictionary membership without invoking the G2P fallback.
+fn is_known_word(word: &str) -> bool {
+    static LEXICON: OnceLock<Lexicon> = OnceLock::new();
+    let lexicon = LEXICON.get_or_init(Lexicon::new);
+    // The lexicon also resolves inflections and numbers without espeak.
+    lexicon.is_known(word, "")
+        || lexicon
+            .call(
+                word,
+                None,
+                "",
+                None,
+                None,
+                false,
+                "",
+                &TokenContext::default(),
+            )
+            .0
+            .is_some()
 }
 
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
@@ -518,6 +535,18 @@ mod tests {
     }
 
     // ── CustomMapping tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn custom_mapping_takes_precedence_for_unknown_word() {
+        let word = "kubernetesx";
+        assert!(!is_known_word(word));
+        let mapping = CustomMapping::new().with_mapping(word, "mˈæpɪŋ");
+
+        let out = phonemize_with_oov(word, Some(&mapping));
+
+        assert_eq!(out.phonemes, "mˈæpɪŋ");
+        assert!(out.spelled_out.is_empty());
+    }
 
     #[test]
     fn custom_mapping_covers_oov_word() {
