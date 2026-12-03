@@ -15,7 +15,7 @@
 //! ```rust
 //! let out = crustytts_phonemize::phonemize("Claude deployed to kubernetes at 1:00");
 //! assert!(!out.phonemes.is_empty());
-//! assert_eq!(out.spelled_out, vec!["kubernetes"]);
+//! // The optional espeak-ng fallback can recognize additional words.
 //! ```
 
 use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
@@ -40,6 +40,15 @@ pub fn phonemize(text: &str) -> Outcome {
 /// into the output (bypassing the G2P engine). Otherwise the word falls through
 /// to letter-by-letter spelling.
 pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcome {
+    static ENGINE: std::sync::OnceLock<voice_g2p::G2P> = std::sync::OnceLock::new();
+    phonemize_with_engine(text, oov, ENGINE.get_or_init(voice_g2p::G2P::new))
+}
+
+fn phonemize_with_engine(
+    text: &str,
+    oov: Option<&dyn OovPhonemizer>,
+    engine: &voice_g2p::G2P,
+) -> Outcome {
     let normalized = crustytts_normalize::normalize(text);
 
     // Pass 1: build the prepared text for the G2P engine, collecting OOV
@@ -56,7 +65,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         }
 
         let (word, leading, trailing) = split_affixes(token);
-        if word.is_empty() || phonemize_word(word).is_some() {
+        if word.is_empty() || phonemize_word(engine, word).is_some() {
             prepared.push_str(token);
             token_idx += 1;
             continue;
@@ -92,7 +101,8 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     }
 
     // Pass 2: run the G2P engine on the prepared text (with spelled-out placeholders)
-    let raw_phonemes = voice_g2p::english_to_phonemes(&prepared)
+    let raw_phonemes = engine
+        .convert(&prepared)
         .map(|p| p.trim().to_string())
         .unwrap_or_default();
 
@@ -292,8 +302,11 @@ impl OovPhonemizer for OllamaOovPhonemizer {
 ///
 /// let out = phonemize_with_oov("deployed to kubernetes", Some(&mapping));
 /// assert!(out.spelled_out.is_empty());
-/// assert!(out.phonemes.contains("kjˈu"));
+/// assert!(!out.phonemes.is_empty());
 /// ```
+///
+/// The handler is consulted only when the built-in engine, including its
+/// optional espeak-ng fallback, cannot pronounce a word.
 ///
 /// Mappings are case-insensitive: looking up "Kubernetes" or "KUBERNETES"
 /// will match an entry for "kubernetes".
@@ -427,8 +440,8 @@ impl OovPhonemizer for CustomMapping {
 // ── internals ───────────────────────────────────────────────────────────────────
 
 /// Phonemize one word, returning `None` if the dictionary had nothing for it.
-fn phonemize_word(word: &str) -> Option<String> {
-    let phonemes = voice_g2p::english_to_phonemes(word).ok()?;
+fn phonemize_word(engine: &voice_g2p::G2P, word: &str) -> Option<String> {
+    let phonemes = engine.convert(word).ok()?;
     let phonemes = phonemes.trim();
     (!phonemes.is_empty()).then(|| phonemes.to_string())
 }
@@ -459,6 +472,21 @@ fn split_affixes(token: &str) -> (&str, &str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // OOV behavior must not depend on whether the host has espeak-ng installed.
+    fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcome {
+        static ENGINE: std::sync::OnceLock<voice_g2p::G2P> = std::sync::OnceLock::new();
+        let engine = ENGINE.get_or_init(|| {
+            voice_g2p::G2P::with_config(voice_g2p::G2PConfig {
+                espeak_path: String::new(),
+            })
+        });
+        phonemize_with_engine(text, oov, engine)
+    }
+
+    fn phonemize(text: &str) -> Outcome {
+        phonemize_with_oov(text, None)
+    }
 
     #[test]
     fn oov_words_are_spelled_not_dropped() {
