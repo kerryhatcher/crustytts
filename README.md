@@ -75,7 +75,8 @@ leaves it.
 | [`just`](https://github.com/casey/just) | Runs the setup recipes |
 | Kokoro ONNX model | `onnx-community/Kokoro-82M-v1.0-ONNX` from HuggingFace, auto-detected |
 | [Ollama](https://ollama.com) | Must be running locally for the summary hook. Defaults: `qwen3:8b` to summarize, `qwen3:0.6b` to spellcheck |
-| `aplay` (ALSA) | Audio output on Linux |
+| `aplay` (ALSA) | Audio output on Linux (not needed with `--output`) |
+| `cmake` and a C compiler | Build the bundled libopus used for Ogg output |
 
 **From source**
 
@@ -99,6 +100,21 @@ Try the pipeline stages directly:
 crustytts --spellcheck "Some text with typos"
 crustytts --proof "Text to proofread"      # spellcheck, grammar, then LLM
 crustytts --transcript chat.jsonl --cwd /path/to/project
+```
+
+Write speech to a file instead of playing it. The format comes from the extension (`.wav` or `.ogg`):
+
+```bash
+crustytts --say --output speech.wav "Your text here"
+crustytts --say --output speech.ogg --ogg-bitrate 48 "Your text here"
+```
+
+`--ogg-bitrate` sets the Opus bitrate in kbit/s and defaults to 64 kbit/s.
+
+To speak text that begins with `--`, put `--` before it:
+
+```bash
+crustytts --say -- --verbose
 ```
 
 `--setup-codex` merges a `Stop` handler into `$CODEX_HOME/hooks.json`
@@ -165,7 +181,7 @@ just check-plugin    # validate the manifest and hooks
 | `crustytts-tokenizer` | Kokoro phoneme tokenizer |
 | `crustytts-phonemize` | Misaki phonemizer with OOV LLM fallback |
 | `crustytts-voice` | Voice embedding loader |
-| `crustytts-sink` | Audio playback via `aplay` |
+| `crustytts-sink` | Audio playback via `aplay`, and file output (WAV, Ogg/Opus) |
 | `crustytts-normalize` | Text normalization |
 | `crustytts-sentence` | Sentence boundary detection |
 | `crustytts-summarize` | LLM summarization client |
