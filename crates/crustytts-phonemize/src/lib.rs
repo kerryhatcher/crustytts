@@ -22,6 +22,7 @@ use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
 use std::sync::OnceLock;
 use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
+use voice_g2p::{G2PConfig, G2P};
 
 #[cfg(feature = "oov-llm")]
 use std::collections::HashMap;
@@ -49,9 +50,9 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     // phonemes separately so they aren't fed back through the G2P.
     let mut prepared = String::with_capacity(normalized.len());
     let mut spelled_out = Vec::new();
-    // (token_index, oov_phonemes) for tokens the OOV handler resolved
-    let mut oov_replacements: Vec<(usize, String)> = Vec::new();
-    let mut token_idx = 0;
+    let mut overrides = std::collections::HashMap::new();
+    let mut placeholder = String::from("crustyttsplaceholder");
+    let normalized_lower = normalized.to_lowercase();
 
     for token in normalized.split_whitespace() {
         if !prepared.is_empty() {
@@ -61,7 +62,6 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
         let (word, leading, trailing) = split_affixes(token);
         if word.is_empty() || is_known_word(word) {
             prepared.push_str(token);
-            token_idx += 1;
             continue;
         }
 
@@ -71,13 +71,16 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             if let Some(phonemes) = handler.phonemize_oov(word) {
                 let trimmed = phonemes.trim().to_string();
                 if !trimmed.is_empty() {
-                    // Insert one known placeholder word so the G2P output keeps
-                    // the same token count. Spelling the OOV word into multiple
-                    // letter tokens leaves trailing letters behind when the
-                    // single original token is replaced in pass 3.
-                    oov_replacements.push((token_idx, format!("{leading}{trimmed}{trailing}")));
+                    // A unique override carries the mapped phonemes through the
+                    // full sentence conversion without relying on output offsets.
+                    while normalized_lower.contains(&placeholder)
+                        || overrides.contains_key(&placeholder)
+                    {
+                        placeholder.push('x');
+                    }
+                    overrides.insert(placeholder.clone(), trimmed);
                     prepared.push_str(leading);
-                    prepared.push_str("test");
+                    prepared.push_str(&placeholder);
                     prepared.push_str(trailing);
                     handled = true;
                 }
@@ -90,22 +93,18 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             prepared.push_str(&spaced_letters(word));
             prepared.push_str(trailing);
         }
-
-        token_idx += 1;
     }
 
-    // Pass 2: run the G2P engine on the prepared text (with spelled-out placeholders)
-    let raw_phonemes = voice_g2p::english_to_phonemes(&prepared)
-        .map(|p| p.trim().to_string())
-        .unwrap_or_default();
-
-    // Pass 3: stitch OOV phonemes into the G2P output, replacing the
-    // spelled-out-letter phonemes for those tokens.
-    let phonemes = if oov_replacements.is_empty() {
-        raw_phonemes
+    // Keep sentence context for POS disambiguation while resolving placeholders.
+    let phonemes = if overrides.is_empty() {
+        g2p().convert(&prepared)
     } else {
-        stitch_oov_phonemes(&raw_phonemes, &oov_replacements)
-    };
+        G2P::with_config(g2p_config())
+            .with_overrides(overrides)
+            .convert(&prepared)
+    }
+    .map(|p| p.trim().to_string())
+    .unwrap_or_default();
 
     Outcome {
         phonemes,
@@ -113,24 +112,16 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
     }
 }
 
-/// Replace spelled-out-letter phoneme sequences with OOV phonemes.
-///
-/// The G2P engine turns "K U B E R N E T E S" into something like
-/// "kˈA jˈu bˈi ...". We find each token boundary (space) and swap in
-/// the OOV phonemes for the tokens at the recorded indices.
-fn stitch_oov_phonemes(raw: &str, replacements: &[(usize, String)]) -> String {
-    let tokens: Vec<&str> = raw.split_whitespace().collect();
-    let mut result = Vec::with_capacity(tokens.len());
-
-    for (i, token) in tokens.iter().enumerate() {
-        if let Some((_, oov_phonemes)) = replacements.iter().find(|(idx, _)| *idx == i) {
-            result.push(oov_phonemes.as_str());
-        } else {
-            result.push(token);
-        }
+// An empty executable path cannot name a program, even if PATH changes.
+fn g2p_config() -> G2PConfig {
+    G2PConfig {
+        espeak_path: String::new(),
     }
+}
 
-    result.join(" ")
+fn g2p() -> &'static G2P {
+    static INSTANCE: OnceLock<G2P> = OnceLock::new();
+    INSTANCE.get_or_init(|| G2P::with_config(g2p_config()))
 }
 
 /// Convenience wrapper returning just the phoneme string.
@@ -434,20 +425,27 @@ fn is_known_word(word: &str) -> bool {
     static LEXICON: OnceLock<Lexicon> = OnceLock::new();
     let lexicon = LEXICON.get_or_init(Lexicon::new);
     // The lexicon also resolves inflections and numbers without espeak.
-    lexicon.is_known(word, "")
-        || lexicon
-            .call(
-                word,
-                None,
-                "",
-                None,
-                None,
-                false,
-                "",
-                &TokenContext::default(),
-            )
-            .0
-            .is_some()
+    fn resolves(lexicon: &Lexicon, word: &str) -> bool {
+        lexicon.is_known(word, "")
+            || lexicon
+                .call(
+                    word,
+                    None,
+                    "",
+                    None,
+                    None,
+                    false,
+                    "",
+                    &TokenContext::default(),
+                )
+                .0
+                .is_some()
+    }
+    resolves(lexicon, word)
+        || (word.contains('-')
+            && word
+                .split('-')
+                .all(|part| !part.is_empty() && resolves(lexicon, part)))
 }
 
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
@@ -532,6 +530,48 @@ mod tests {
     fn handles_empty_and_punctuation_only_input() {
         assert_eq!(phonemize("").phonemes, "");
         assert!(phonemize("...").spelled_out.is_empty());
+    }
+
+    #[test]
+    fn baseline_pronunciations_do_not_require_espeak() {
+        assert!(!std::path::Path::new(&g2p_config().espeak_path).exists());
+        for (text, expected) in [
+            ("NASA", "nˈæsə"),
+            ("HELLO", "həlˈO"),
+            ("a", "ɐ"),
+            ("A", "ˈA"),
+            ("q", "kjˈu"),
+            ("I", "ˌI"),
+            ("x.", "ˈɛks."),
+            ("(hello),", "(həlˈO),"),
+            ("don’t", "dˈOnt"),
+            ("U.S.A.", "jˌuˈɛsˈA."),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn dictionary_compounds_are_not_spelled() {
+        let out = phonemize("well-known");
+        assert_eq!(out.phonemes, "wˌɛlnˈOn");
+        assert!(out.spelled_out.is_empty());
+        let out = phonemize("state-of-the-art");
+        assert!(out.spelled_out.is_empty());
+        assert!(!out.phonemes.is_empty());
+    }
+
+    #[test]
+    fn mappings_follow_expanded_tokens() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        let out = phonemize_with_oov("42 kubernetesx", Some(&mapping));
+        assert_eq!(out.phonemes, "fˈɔɹTi tˈu mˈæpɪŋ");
+        assert!(out.spelled_out.is_empty());
+        let out = phonemize_with_oov("nginx kubernetesx", Some(&mapping));
+        assert_eq!(out.phonemes, "ˈɛn ʤˈi ˌI ˈɛn ˈɛks mˈæpɪŋ");
+        assert_eq!(out.spelled_out, ["nginx"]);
     }
 
     // ── CustomMapping tests ──────────────────────────────────────────────────
