@@ -1,43 +1,39 @@
-//! T5-small ONNX grammar error correction.
+//! T5 ONNX grammar correction using split encoder and decoder graphs.
 //!
-//! Provides a pluggable grammar error correction stage backed by a T5-small
-//! model exported to ONNX. When the `onnx` feature is enabled, the corrector
-//! loads the model and tokenizer and runs fully offline inference via ONNX
-//! Runtime.
-//!
-//! Without the `onnx` feature, a no-op corrector is provided that passes
-//! text through unchanged — useful for development or when the model isn't
-//! available.
+//! With the `onnx` feature, inference runs offline. Without it, use
+//! [`NoOpCorrector`] to pass text through unchanged.
 //!
 //! # Model acquisition
 //!
-//! Download a pre-converted ONNX model from HuggingFace:
-//!
 //! ```bash
-//! # T5-small (~240MB) — recommended
-//! huggingface-cli download TeXlyre/grammar-t5-small-onnx \
-//!   --local-dir ./models/grammar-t5-small-onnx
-//!
-//! # T5-base (~880MB) — higher quality, slower
-//! huggingface-cli download onnx-community/t5-base-grammar-correction-ONNX \
-//!   --local-dir ./models/t5-base-grammar-correction-ONNX
+//! hf download TeXlyre/grammar-t5-small-onnx onnx/encoder_model.onnx onnx/decoder_model.onnx tokenizer.json \
+//!   --revision af3c4643569d421e8ac2b815e112c2150e56bf46 --local-dir ./models/grammar-t5-small-onnx
+//! hf download onnx-community/t5-base-grammar-correction-ONNX onnx/encoder_model.onnx onnx/decoder_model.onnx tokenizer.json \
+//!   --revision 9ca3b14b1021c3c87126bb1cf6b4b3847081fbe7 --local-dir ./models/t5-base-grammar-correction-ONNX
 //! ```
 //!
-//! Set `CRUSTYTTS_GEC_MODEL` to the directory containing `model.onnx` and
-//! `tokenizer.json`.
+//! Graphs may be in the model directory or its `onnx/` subdirectory;
+//! `tokenizer.json` must be at the root. The encoder requires `input_ids` and
+//! `attention_mask`, and returns `last_hidden_state`. The decoder requires
+//! `input_ids`, `encoder_attention_mask`, and `encoder_hidden_states`, and
+//! returns `logits`. Cache and merged decoder graphs are not supported.
 //!
-//! # Example
+//! The default prompt is `Rewrite and fix: ` for the small model; for t5-base
+//! use `with_prefix("grammar: ")`. The full encoded input, including prompt
+//! and EOS, is rejected if it exceeds `max_input_length`; it is never truncated.
+//! Split long text into sentences before correction. Greedy decoding runs
+//! without a KV cache and may produce different results from beam search.
 //!
 //! ```rust,ignore
 //! use crustytts_gec::T5OnnxCorrector;
 //! use crustytts_core::ProofingStage;
-//!
 //! let gec = T5OnnxCorrector::load("models/grammar-t5-small-onnx").unwrap();
 //! let corrected = gec.proof("She go to the store every day.");
-//! assert_eq!(corrected, "She goes to the store every day.");
 //! ```
 
 use crustytts_core::ProofingStage;
+
+mod decode;
 
 // ── GEC corrector trait ────────────────────────────────────────────────────────
 
@@ -84,176 +80,254 @@ impl std::error::Error for GecError {}
 #[cfg(feature = "onnx")]
 mod onnx_impl {
     use super::*;
-    use ort::{inputs, Environment, GraphOptimizationLevel, Session, SessionBuilder};
-    use std::sync::OnceLock;
+    use ort::{
+        inputs,
+        session::{builder::GraphOptimizationLevel, Session},
+        value::Tensor,
+    };
+    use std::{
+        path::{Path, PathBuf},
+        sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            Mutex,
+        },
+    };
     use tokenizers::Tokenizer;
 
-    /// A grammar error corrector backed by a T5-small ONNX model.
-    ///
-    /// Loads the model once and reuses it for all corrections. Thread-safe.
+    struct ModelFiles {
+        encoder: PathBuf,
+        decoder: PathBuf,
+        tokenizer: PathBuf,
+    }
+    fn resolve_files(dir: &Path) -> Result<ModelFiles, GecError> {
+        fn graph(dir: &Path, name: &str) -> Result<PathBuf, GecError> {
+            let top = dir.join(name);
+            if top.is_file() {
+                return Ok(top);
+            }
+            let nested = dir.join("onnx").join(name);
+            if nested.is_file() {
+                return Ok(nested);
+            }
+            Err(GecError::ModelNotFound(top.display().to_string()))
+        }
+        let encoder = graph(dir, "encoder_model.onnx")?;
+        let decoder = graph(dir, "decoder_model.onnx")?;
+        let tokenizer = dir.join("tokenizer.json");
+        if !tokenizer.is_file() {
+            return Err(GecError::ModelNotFound(tokenizer.display().to_string()));
+        }
+        Ok(ModelFiles {
+            encoder,
+            decoder,
+            tokenizer,
+        })
+    }
+    fn session(path: &Path) -> Result<Session, GecError> {
+        Session::builder()
+            .map_err(|e| GecError::ModelLoad(e.to_string()))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| GecError::ModelLoad(e.to_string()))?
+            .with_intra_threads(1)
+            .map_err(|e| GecError::ModelLoad(e.to_string()))?
+            .commit_from_file(path)
+            .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))
+    }
+    /// A thread-safe grammar corrector backed by split T5 ONNX graphs.
     pub struct T5OnnxCorrector {
-        session: Session,
+        encoder: Mutex<Session>,
+        decoder: Mutex<Session>,
         tokenizer: Tokenizer,
         max_input_length: usize,
         max_output_length: usize,
+        prefix: String,
+        start_id: i64,
+        eos_id: i64,
+        error_fallbacks: AtomicU64,
+        warned: AtomicBool,
     }
-
     impl T5OnnxCorrector {
-        /// Load the model from `model_dir`.
-        ///
-        /// `model_dir` must contain `model.onnx` and `tokenizer.json`.
+        /// Load encoder and decoder graphs from the directory or its `onnx` subdirectory.
+        /// The tokenizer must be at the directory root.
         pub fn load(model_dir: impl AsRef<Path>) -> Result<Self, GecError> {
-            let model_dir = model_dir.as_ref();
-            let model_path = model_dir.join("model.onnx");
-            let tokenizer_path = model_dir.join("tokenizer.json");
-
-            if !model_path.exists() {
-                return Err(GecError::ModelNotFound(model_path.display().to_string()));
+            let files = resolve_files(model_dir.as_ref())?;
+            let encoder = session(&files.encoder)?;
+            let decoder = session(&files.decoder)?;
+            for (session, path, check) in [
+                (
+                    &encoder,
+                    &files.encoder,
+                    decode::check_encoder_io as fn(&[&str], &[&str]) -> Result<(), GecError>,
+                ),
+                (&decoder, &files.decoder, decode::check_decoder_io),
+            ] {
+                let inputs: Vec<_> = session.inputs.iter().map(|i| i.name.as_str()).collect();
+                let outputs: Vec<_> = session.outputs.iter().map(|o| o.name.as_str()).collect();
+                check(&inputs, &outputs)
+                    .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?;
             }
-            if !tokenizer_path.exists() {
-                return Err(GecError::ModelNotFound(
-                    tokenizer_path.display().to_string(),
-                ));
-            }
-
-            // ONNX Runtime environment (one-time init)
-            static ENV: OnceLock<Environment> = OnceLock::new();
-            let env = ENV.get_or_init(|| {
-                Environment::builder()
-                    .with_name("crustytts-gec")
-                    .build()
-                    .expect("failed to create ONNX environment")
-            });
-
-            let session = SessionBuilder::new(env)
-                .map_err(|e| GecError::ModelLoad(e.to_string()))?
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(|e| GecError::ModelLoad(e.to_string()))?
-                .with_intra_threads(1)
-                .map_err(|e| GecError::ModelLoad(e.to_string()))?
-                .commit_from_file(&model_path)
-                .map_err(|e| GecError::ModelLoad(e.to_string()))?;
-
-            let tokenizer = Tokenizer::from_file(&tokenizer_path)
+            let tokenizer = Tokenizer::from_file(&files.tokenizer)
                 .map_err(|e| GecError::ModelLoad(format!("tokenizer: {e}")))?;
-
+            let start_id = i64::from(tokenizer.token_to_id("<pad>").unwrap_or(0));
+            let eos_id = i64::from(tokenizer.token_to_id("</s>").unwrap_or(1));
             Ok(Self {
-                session,
+                encoder: Mutex::new(encoder),
+                decoder: Mutex::new(decoder),
                 tokenizer,
                 max_input_length: 128,
                 max_output_length: 128,
+                prefix: "Rewrite and fix: ".into(),
+                start_id,
+                eos_id,
+                error_fallbacks: AtomicU64::new(0),
+                warned: AtomicBool::new(false),
             })
         }
-
-        /// Set the maximum input token length (default: 128).
+        /// Set the task prefix supplied to the model.
+        pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+            self.prefix = prefix.into();
+            self
+        }
+        /// Set the input token limit; longer input is rejected.
         pub fn with_max_input_length(mut self, len: usize) -> Self {
             self.max_input_length = len;
             self
         }
-
-        /// Set the maximum output token length (default: 128).
+        /// Set the maximum number of generated tokens.
         pub fn with_max_output_length(mut self, len: usize) -> Self {
             self.max_output_length = len;
             self
         }
-
-        /// Run the T5 model to correct `text`.
+        /// Number of errors for which `proof` returned the original text.
+        pub fn error_fallback_count(&self) -> u64 {
+            self.error_fallbacks.load(Ordering::Relaxed)
+        }
         fn run_model(&self, text: &str) -> Result<String, GecError> {
-            // T5 expects a task prefix for GEC
-            let input_text = format!("grammar: {text}");
-
-            // Tokenize
-            let encoding = self
+            if self.max_output_length == 0 {
+                return Ok(String::new());
+            }
+            let encoded = self
                 .tokenizer
-                .encode(input_text, true)
+                .encode(format!("{}{text}", self.prefix), true)
                 .map_err(|e| GecError::Tokenize(e.to_string()))?;
-
-            let input_ids: Vec<i64> = encoding
-                .get_ids()
-                .iter()
-                .take(self.max_input_length)
-                .map(|&id| id as i64)
-                .collect();
-
-            let attention_mask: Vec<i64> = encoding
-                .get_attention_mask()
-                .iter()
-                .take(self.max_input_length)
-                .map(|&m| m as i64)
-                .collect();
-
-            // Decoder start token (T5 uses 0 as pad/start)
-            let decoder_input_ids: Vec<i64> = vec![0];
-
-            // Reshape to [1, seq_len]
-            let input_len = input_ids.len();
-            let mask_len = attention_mask.len();
-
-            let input_tensor = ort::Tensor::from_shape_vec((1, input_len), input_ids)
+            let ids: Vec<i64> = encoded.get_ids().iter().map(|&v| i64::from(v)).collect();
+            decode::check_input_len(ids.len(), self.max_input_length)?;
+            let len = ids.len();
+            let mask = vec![1i64; len];
+            let infer = |e: ort::Error| GecError::Inference(e.to_string());
+            let (shape, hidden) = {
+                let mut encoder = self
+                    .encoder
+                    .lock()
+                    .map_err(|e| GecError::Inference(e.to_string()))?;
+                let outputs = encoder.run(inputs!["input_ids" => Tensor::from_array(([1, len], ids)).map_err(infer)?, "attention_mask" => Tensor::from_array(([1, len], mask.clone())).map_err(infer)?]).map_err(infer)?;
+                let (shape, data) = outputs["last_hidden_state"]
+                    .try_extract_tensor::<f32>()
+                    .map_err(infer)?;
+                decode::last_row(shape, data, len)?;
+                (shape.to_vec(), data.to_vec())
+            };
+            let mut decoder = self
+                .decoder
+                .lock()
                 .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let mask_tensor = ort::Tensor::from_shape_vec((1, mask_len), attention_mask)
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let decoder_tensor = ort::Tensor::from_shape_vec((1, 1), decoder_input_ids)
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            // Run inference
-            let outputs = self
-                .session
-                .run(
-                    inputs![
-                        "input_ids" => input_tensor,
-                        "attention_mask" => mask_tensor,
-                        "decoder_input_ids" => decoder_tensor,
-                    ]
-                    .map_err(|e| GecError::Inference(e.to_string()))?,
-                )
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            // Extract output token ids
-            let output_name = outputs
-                .iter()
-                .next()
-                .map(|o| o.0.to_string())
-                .ok_or_else(|| GecError::Inference("no output from model".into()))?;
-
-            let output_tensor = outputs[&*output_name]
-                .try_extract_tensor::<i64>()
-                .map_err(|e| GecError::Inference(e.to_string()))?;
-
-            let output_ids: Vec<i64> = output_tensor.iter().copied().collect();
-
-            // Decode
-            let output_text = self
+            let generated = decode::greedy_decode(
+                self.start_id,
+                self.eos_id,
+                self.max_output_length,
+                |prefix| {
+                    let outputs = decoder.run(inputs!["input_ids" => Tensor::from_array(([1, prefix.len()], prefix.to_vec())).map_err(infer)?, "encoder_attention_mask" => Tensor::from_array(([1, len], mask.clone())).map_err(infer)?, "encoder_hidden_states" => Tensor::from_array((shape.clone(), hidden.clone())).map_err(infer)?]).map_err(infer)?;
+                    let (shape, data) = outputs["logits"]
+                        .try_extract_tensor::<f32>()
+                        .map_err(infer)?;
+                    Ok(decode::last_row(shape, data, prefix.len())?.to_vec())
+                },
+            )?;
+            let ids: Vec<u32> = generated
+                .into_iter()
+                .map(|id| u32::try_from(id).map_err(|e| GecError::Detokenize(e.to_string())))
+                .collect::<Result<_, _>>()?;
+            Ok(self
                 .tokenizer
-                .decode(&output_ids, true)
-                .map_err(|e| GecError::Detokenize(e.to_string()))?;
-
-            // Clean up: remove the task prefix if echoed, strip special tokens
-            let cleaned = output_text
-                .replace("<pad>", "")
-                .replace("</s>", "")
-                .replace("<unk>", "")
+                .decode(&ids, true)
+                .map_err(|e| GecError::Detokenize(e.to_string()))?
                 .trim()
-                .to_string();
-
-            Ok(cleaned)
+                .to_owned())
         }
     }
-
     impl GecCorrector for T5OnnxCorrector {
         fn correct(&self, text: &str) -> Result<String, GecError> {
             self.run_model(text)
         }
     }
-
     impl ProofingStage for T5OnnxCorrector {
         fn proof(&self, text: &str) -> String {
-            match self.correct(text) {
-                Ok(corrected) if !corrected.is_empty() => corrected,
-                _ => text.to_string(),
+            let result = self.correct(text);
+            if let Err(e) = &result {
+                if !self.warned.swap(true, Ordering::Relaxed) {
+                    eprintln!("crustytts-gec: correction failed, using original text: {e}");
+                }
             }
+            decode::proof_or_original(result, text, &self.error_fallbacks)
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        struct TempDir(PathBuf);
+        impl TempDir {
+            fn new() -> Self {
+                let path = std::env::temp_dir().join(format!(
+                    "crustytts-gec-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                std::fs::create_dir_all(path.join("onnx")).unwrap();
+                for file in [
+                    "onnx/encoder_model.onnx",
+                    "onnx/decoder_model.onnx",
+                    "tokenizer.json",
+                ] {
+                    std::fs::write(path.join(file), b"garbage").unwrap();
+                }
+                Self(path)
+            }
+        }
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        #[test]
+        fn load_missing_dir_is_model_not_found() {
+            let temp = TempDir::new();
+            assert!(matches!(
+                T5OnnxCorrector::load(temp.0.join("missing")),
+                Err(GecError::ModelNotFound(_))
+            ));
+        }
+        #[test]
+        fn resolve_files_finds_hf_onnx_subdir() {
+            let temp = TempDir::new();
+            let files = resolve_files(&temp.0).unwrap();
+            assert_eq!(files.encoder, temp.0.join("onnx/encoder_model.onnx"));
+            assert_eq!(files.decoder, temp.0.join("onnx/decoder_model.onnx"));
+            for name in ["encoder_model.onnx", "decoder_model.onnx"] {
+                std::fs::write(temp.0.join(name), b"top").unwrap();
+            }
+            let files = resolve_files(&temp.0).unwrap();
+            assert_eq!(files.encoder, temp.0.join("encoder_model.onnx"));
+            assert_eq!(files.decoder, temp.0.join("decoder_model.onnx"));
+        }
+        #[test]
+        fn load_corrupt_file_is_model_load() {
+            let temp = TempDir::new();
+            assert!(matches!(
+                T5OnnxCorrector::load(&temp.0),
+                Err(GecError::ModelLoad(_))
+            ));
         }
     }
 }
