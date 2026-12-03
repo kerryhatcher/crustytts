@@ -1,0 +1,10 @@
+[workspace]
+changelog_update = true
+dependencies_update = false
+git_release_enable = false
+release_commits = '^((feat|fix)[(!:]|[a-z]+(\([^)]*\))?!:)'
+semver_check = true
+
+[[package]]
+name = "crustytts"
+git_tag_name = "v{{ version }}"
