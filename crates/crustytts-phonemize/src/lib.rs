@@ -82,7 +82,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                 c.is_alphanumeric()
                     || NON_QUOTE_PUNCTS.contains(c)
                     || SUBTOKEN_JUNKS.contains(c)
-                    || matches!(c, '(' | ')' | '"' | '$')
+                    || matches!(c, '(' | ')' | '"' | '$' | '%' | '&' | '+' | '@')
                     || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
                     || (matches!(c, '£' | '€') && word.chars().all(|c| c.is_ascii_digit()))
             };
@@ -772,6 +772,21 @@ mod tests {
             let out = phonemize(text);
             assert_eq!(out.phonemes, "həlˈO wˈɜɹld", "input: {text}");
             assert!(out.spelled_out.is_empty());
+        }
+    }
+
+    #[test]
+    fn spoken_symbols_match_baseline() {
+        for (text, expected) in [
+            ("100%", "wˈʌn hˈʌndɹəd pəɹsˈɛnt"),
+            ("A & B", "ˈA ænd bˈi"),
+            ("2 + 2", "tˈu plˈʌs tˈu"),
+            ("C++", "sˈi plˈʌs plˈʌs"),
+            ("hello @ world", "həlˈO æt wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
         }
     }
 
