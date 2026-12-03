@@ -5,9 +5,12 @@
 //!
 //! # Model acquisition
 //!
+//! The default model is `onnx-community/t5-base-grammar-correction-ONNX`,
+//! pinned to revision `9ca3b14b1021c3c87126bb1cf6b4b3847081fbe7`.
+//!
 //! ```bash
 //! hf download onnx-community/t5-base-grammar-correction-ONNX onnx/encoder_model.onnx onnx/decoder_model.onnx tokenizer.json \
-//!   --revision 9ca3b14b1021c3c87126bb1cf6b4b3847081fbe7 --local-dir ./models/t5-base-grammar-correction-ONNX
+//!   --revision 9ca3b14b1021c3c87126bb1cf6b4b3847081fbe7 --local-dir "$PWD/models/t5-base-grammar-correction-onnx"
 //! ```
 //!
 //! Graphs may be in the model directory or its `onnx/` subdirectory;
@@ -28,7 +31,7 @@
 //! # {
 //! use crustytts_gec::T5OnnxCorrector;
 //! use crustytts_core::ProofingStage;
-//! let gec = T5OnnxCorrector::load("models/t5-base-grammar-correction-ONNX").unwrap();
+//! let gec = T5OnnxCorrector::load("models/t5-base-grammar-correction-onnx").unwrap();
 //! let corrected = gec.proof("She go to the store every day.");
 //! # }
 //! ```
