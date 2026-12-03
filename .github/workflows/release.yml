@@ -91,6 +91,7 @@ jobs:
           path: crustytts-${{ matrix.target }}.${{ matrix.archive }}
           if-no-files-found: error
 
+  # For partial publish failures, see RELEASING.md.
   publish:
     name: Publish to crates.io
     needs: [build]
@@ -108,15 +109,18 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -er '
-            .workspace_root as $root |
-            .packages[] | select(.manifest_path == ($root + "/Cargo.toml")) |
-            .version | select(type == "string" and length > 0)
-          ')
-          if [ "$TAG" != "v$version" ]; then
-            echo "Tag $TAG does not match workspace version v$version" >&2
+          if [[ "$TAG" != v?* ]]; then
+            echo "Invalid release tag: $TAG" >&2
             exit 1
           fi
+          cargo metadata --no-deps --format-version 1 | jq -e --arg version "${TAG#v}" '
+            [.workspace_members[] as $id | .packages[] |
+              select(.id == $id and .version != $version) |
+              "\(.name): \(.version)"] |
+            if length == 0 then true
+            else ("Packages not matching tag version \($version):\n" + join("\n") + "\n") | halt_error(1)
+            end
+          '
         shell: bash
 
       - name: Rehearse publish
