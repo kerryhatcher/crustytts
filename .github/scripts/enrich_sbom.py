@@ -45,12 +45,15 @@ def main() -> None:
     try:
         bom_path = confined_path(args.bom, Path.cwd())
         binary_path = confined_path(args.binary, Path.cwd())
+        if bom_path == binary_path:
+            raise ValueError("SBOM and binary must be different files")
     except (OSError, ValueError) as error:
         parser.error(str(error))
     with bom_path.open(encoding="utf-8") as file:
         bom = json.load(file)
+    enriched = enrich(bom, binary_path)
     with bom_path.open("w", encoding="utf-8") as file:
-        json.dump(enrich(bom, binary_path), file, indent=2)
+        json.dump(enriched, file, indent=2)
         file.write("\n")
 
 
