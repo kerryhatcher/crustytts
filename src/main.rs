@@ -751,7 +751,7 @@ fn spellcheck_test(text: &str, use_llm: bool) {
 
 /// Run the full proof pipeline: chatspeak → sentence → spellcheck → grammar → LLM.
 ///
-/// Uses the pluggable [`ProofingStage`] pipeline so each stage can be
+/// Uses the pluggable [`crustytts_core::ProofingStage`] pipeline so each stage can be
 /// enabled, disabled, or reordered independently.
 fn proof_test(text: &str) {
     use crustytts_chatspeak::ChatSpeakNormalizer;

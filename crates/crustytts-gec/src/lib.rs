@@ -47,6 +47,9 @@ use crustytts_core::ProofingStage;
 /// wrapped in a pipeline.
 pub trait GecCorrector: Send + Sync {
     /// Correct grammar, spelling, and punctuation in `text`.
+    ///
+    /// # Errors
+    /// Returns an error when the implementation cannot perform the correction.
     fn correct(&self, text: &str) -> Result<String, GecError>;
 }
 
@@ -104,6 +107,9 @@ mod onnx_impl {
         /// Load the model from `model_dir`.
         ///
         /// `model_dir` must contain `model.onnx` and `tokenizer.json`.
+        ///
+        /// # Errors
+        /// Returns an error if a model asset is missing or cannot be loaded.
         pub fn load(model_dir: impl AsRef<Path>) -> Result<Self, GecError> {
             let model_dir = model_dir.as_ref();
             let model_path = model_dir.join("model.onnx");

@@ -58,12 +58,18 @@ pub trait Dictionary: Send + Sync {
 /// An LLM provider for context-aware spell checking.
 pub trait LlmProvider: Send + Sync {
     /// Review ambiguous `words` in the context of `text`.
+    ///
+    /// # Errors
+    /// Returns an error if the provider cannot review the words.
     fn review_words(&self, text: &str, words: &[&str]) -> Result<Vec<Option<String>>, String>;
 
     /// Review all proposed changes and decide which to apply.
     ///
     /// Returns a `Vec<bool>` parallel to `proposals`: `true` = accept, `false` = reject.
     /// The default implementation accepts everything — override for LLM-based decision.
+    ///
+    /// # Errors
+    /// Returns an error if the provider cannot review the proposals.
     fn review_proposals(&self, _text: &str, proposals: &[Proposal]) -> Result<Vec<bool>, String> {
         Ok(vec![true; proposals.len()])
     }
@@ -98,6 +104,10 @@ pub enum ProposalSource {
 /// internals. Pass your checker to [`SpellChecker::correct_full`] rather
 /// than storing it in the checker.
 pub trait GrammarChecker {
+    /// Correct the supplied text.
+    ///
+    /// # Errors
+    /// Returns an error when the grammar checker cannot process the text.
     fn correct(&self, text: &str) -> Result<String, String>;
 }
 
@@ -150,6 +160,10 @@ pub struct SymSpellDict {
 
 #[cfg(feature = "symspell")]
 impl SymSpellDict {
+    /// Load a frequency dictionary from disk.
+    ///
+    /// # Errors
+    /// Returns an error if the dictionary cannot be loaded.
     pub fn load(path: &str) -> Result<Self, String> {
         let mut engine = symspell::SymSpell::default();
         if !engine.load_dictionary(path, 0, 1, " ") {
@@ -187,6 +201,10 @@ pub struct SpellbookDict {
 
 #[cfg(feature = "spellbook")]
 impl SpellbookDict {
+    /// Construct a dictionary from Hunspell affix and dictionary data.
+    ///
+    /// # Errors
+    /// Returns an error if the dictionary data is invalid.
     pub fn new(aff: &str, dic: &str) -> Result<Self, String> {
         let dict = spellbook::Dictionary::new(aff, dic)
             .map_err(|e| format!("spellbook load error: {e}"))?;
@@ -218,6 +236,10 @@ pub struct NlpRuleChecker {
 
 #[cfg(feature = "nlprule")]
 impl NlpRuleChecker {
+    /// Load a tokenizer and grammar rules from disk.
+    ///
+    /// # Errors
+    /// Returns an error if either file cannot be loaded.
     pub fn load(tokenizer_path: &str, rules_path: &str) -> Result<Self, String> {
         let tokenizer = nlprule::Tokenizer::new(tokenizer_path)
             .map_err(|e| format!("nlprule tokenizer: {e}"))?;
@@ -586,6 +608,10 @@ impl SpellChecker {
         apply_corrections(text, &issues)
     }
 
+    /// Correct text using the configured LLM for ambiguous words.
+    ///
+    /// # Errors
+    /// Returns an error if no provider is configured or its review fails.
     pub fn correct_with_llm(&self, text: &str) -> Result<String, String> {
         let llm = self
             .llm
@@ -627,7 +653,8 @@ impl SpellChecker {
     /// 4. The LLM decides which changes to accept or reject.
     /// 5. Applies only the LLM-approved changes.
     ///
-    /// Returns an error if an LLM provider is not configured.
+    /// # Errors
+    /// Returns an error if no LLM provider is configured or its review fails.
     pub fn correct_full(
         &self,
         text: &str,

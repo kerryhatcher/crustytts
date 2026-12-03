@@ -24,6 +24,9 @@ impl KokoroOnnx {
     ///
     /// Use the `model_q8f16.onnx` (or full-precision) file from the
     /// `onnx-community/Kokoro-82M-v1.0-ONNX` repository.
+    ///
+    /// # Errors
+    /// Returns an error if the ONNX model cannot be loaded.
     pub fn load(model_path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = model_path.as_ref();
 

@@ -78,6 +78,9 @@ pub trait Tokenizer {
 /// Turns token ids into audio samples.
 pub trait Synthesizer {
     /// Synthesize `tokens` using `voice`.
+    ///
+    /// # Errors
+    /// Returns an error if the model cannot synthesize the supplied inputs.
     fn synthesize(&self, tokens: &[i64], voice: &Voice) -> Result<Audio, Error>;
 
     /// Sample rate of the audio this synthesizer produces, in Hz.
@@ -90,6 +93,9 @@ pub trait Synthesizer {
 /// different audio backend instead of the bundled `aplay` sink.
 pub trait AudioSink {
     /// Consume `audio`, blocking until it has been handled.
+    ///
+    /// # Errors
+    /// Returns an error if the output backend cannot consume the audio.
     fn play(&self, audio: &Audio) -> Result<(), Error>;
 }
 
@@ -166,6 +172,12 @@ pub struct Audio {
 
 impl Audio {
     /// Playback length in seconds.
+    ///
+    /// Very long recordings can lose fractional precision when converted to `f32`.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "duration is an approximate f32 in seconds"
+    )]
     #[must_use]
     pub fn duration_secs(&self) -> f32 {
         if self.sample_rate == 0 {

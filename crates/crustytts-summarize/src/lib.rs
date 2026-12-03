@@ -59,6 +59,9 @@ impl<'a> SummarizeRequest<'a> {
 ///
 /// Returns `Ok(Some(summary))` on success, `Ok(None)` if the model returned
 /// empty, and `Err` on network or protocol errors.
+///
+/// # Errors
+/// Returns an error if the request fails or the response cannot be decoded.
 pub fn summarize(req: &SummarizeRequest<'_>) -> Result<Option<String>, String> {
     let full_prompt = format!("{}\n\n{}", req.prompt, req.text);
 

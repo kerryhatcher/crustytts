@@ -381,6 +381,9 @@ impl CustomMapping {
     /// ```
     ///
     /// Requires the `json-import` feature.
+    ///
+    /// # Errors
+    /// Returns an error if the file cannot be read or contains invalid mappings.
     #[cfg(feature = "json-import")]
     pub fn from_json_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
         let file = std::fs::File::open(path.as_ref())?;

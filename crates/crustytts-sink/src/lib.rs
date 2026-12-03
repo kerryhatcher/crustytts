@@ -95,6 +95,9 @@ impl CaptureSink {
     }
 
     /// Everything played so far, in order.
+    ///
+    /// # Panics
+    /// Panics if another thread panicked while holding the capture lock.
     pub fn captured(&self) -> Vec<Audio> {
         self.captured.lock().expect("capture lock").clone()
     }
