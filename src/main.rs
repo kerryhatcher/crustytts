@@ -1531,6 +1531,33 @@ mod tests {
         items.iter().map(|s| s.to_string()).collect()
     }
 
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            loop {
+                let path = env::temp_dir().join(format!(
+                    "crustytts-cli-test-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("cannot create test directory: {e}"),
+                }
+            }
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// A path whose directory exists, so parsing does not reject it.
     fn temp_file(name: &str) -> PathBuf {
         env::temp_dir().join(name)
@@ -1618,27 +1645,24 @@ mod tests {
         // Unknown extension.
         assert!(parse_say_args(&argv(&["--output", "clip.mp3", "hi"])).is_err());
         // Directory that does not exist.
-        let missing = env::temp_dir()
-            .join("crustytts-no-such-dir")
-            .join("clip.wav");
-        assert!(parse_say_args(&argv(&["--output", missing.to_str().unwrap(), "hi"])).is_err());
+        let dir = TestDir::new();
+        let missing = dir.0.join("absent").join("clip.wav");
+        let err =
+            parse_say_args(&argv(&["--output", missing.to_str().unwrap(), "hi"])).unwrap_err();
+        assert!(err.to_string().contains("output directory"));
+        assert!(err
+            .to_string()
+            .contains(&dir.0.join("absent").display().to_string()));
     }
 
     #[test]
     fn say_rejects_existing_output_directory() {
-        let path = env::temp_dir().join(format!(
-            "crustytts-directory-{}-{}.wav",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dir = TestDir::new();
+        let path = dir.0.join("directory.wav");
         std::fs::create_dir(&path).unwrap();
         let error = parse_say_args(&argv(&["--output", path.to_str().unwrap(), "hi"])).unwrap_err();
         assert!(error.to_string().contains(&path.display().to_string()));
         assert!(error.to_string().contains("is a directory"));
-        std::fs::remove_dir(&path).unwrap();
     }
 
     #[test]

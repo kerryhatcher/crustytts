@@ -517,6 +517,32 @@ mod tests {
         );
     }
 
+    struct TestDir(std::path::PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            loop {
+                let path = std::env::temp_dir().join(format!(
+                    "crustytts-sink-test-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("cannot create test directory: {e}"),
+                }
+            }
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn wav_lengths_include_header_overhead() {
         assert!(wav_lengths((u32::MAX as usize - 36) / 2).is_ok());
@@ -525,15 +551,8 @@ mod tests {
 
     #[test]
     fn failed_write_preserves_existing_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "crustytts-failure-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&dir).unwrap();
+        let temp = TestDir::new();
+        let dir = &temp.0;
         let path = dir.join("clip.wav");
         std::fs::write(&path, b"existing").unwrap();
         let result = write_atomic(&path, |file| {
@@ -543,13 +562,12 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"existing");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn write_file_picks_the_format_from_the_extension() {
-        let dir = std::env::temp_dir().join(format!("crustytts-sink-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let temp = TestDir::new();
+        let dir = &temp.0;
         let audio = tone(24_000, 0.5, 0.5);
 
         let wav = dir.join("clip.WAV");
@@ -573,8 +591,6 @@ mod tests {
 
         let missing = dir.join("no-such-dir").join("clip.wav");
         assert!(write_file(&audio, &missing, EncodeOptions::default()).is_err());
-
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
