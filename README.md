@@ -220,6 +220,6 @@ Run `just ci` for formatting, strict Clippy, all-feature workspace tests (requir
 
 `just vet` checks dependency audits using `cargo-vet`; the initial audit backlog remains unresolved. Imported third-party audits are recorded in `supply-chain/imports.lock`; no blanket exemptions have been granted.
 
-`bessemer` checks the repository against rusty-dev's level 3 CLI profile. Its current finding is that `cargo-dist` is not configured; its file checks do not replace the live security and test gates.
+`bessemer` checks the repository against rusty-dev's level 3 CLI profile. Its configuration checks do not replace the live security and test gates.
 
 Release automation is inactive until `RELEASE_APP_CLIENT_ID` is set. Before setting it, install a GitHub App with repository contents and pull request write access, store its private key as the `RELEASE_APP_PRIVATE_KEY` Actions secret, create the `release` environment, and register `.github/workflows/release-plz.yml` with that environment as a trusted publisher for every crate on crates.io. The app creates release pull requests and tags; tag pushes trigger the archive workflow. No long-lived crates.io token is used.
