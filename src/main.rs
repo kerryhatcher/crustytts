@@ -36,7 +36,6 @@ use std::process::{Command, Stdio};
 
 use anyhow::Context;
 use crustytts_core::Outcome;
-use fs2::FileExt;
 use serde::Deserialize;
 
 // ── constants ──────────────────────────────────────────────────────────────────
@@ -375,14 +374,14 @@ fn summarize(context: &str) -> String {
 
 /// Acquire an exclusive file lock at `/tmp/crustytts-speaker.lock`.
 ///
-/// Uses `flock(LOCK_EX)` via the `fs2` crate — the kernel queues waiters, so
+/// Uses the standard library's exclusive file lock — the OS queues waiters, so
 /// contending processes block here until the current speaker finishes. The lock
 /// is released automatically when the returned `File` is dropped (`speak()` returns
 /// or the process exits/crashes). No stale-lock cleanup needed.
 fn acquire_speaker_lock() -> Option<File> {
     match File::create(SPEAKER_LOCK) {
         Ok(file) => {
-            if let Err(e) = file.lock_exclusive() {
+            if let Err(e) = file.lock() {
                 log(&format!("speaker lock blocked: {e}"));
                 None
             } else {
