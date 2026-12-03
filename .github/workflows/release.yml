@@ -61,8 +61,20 @@ jobs:
           target: ${{ matrix.target }}
           cache: false
 
+      - name: Install release tools
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10
+
       - name: Build (release)
-        run: cargo build --locked --release --target ${{ matrix.target }}
+        run: cargo auditable build --locked --release --target ${{ matrix.target }}
+        shell: bash
+
+      - name: Generate dependency SBOM
+        run: |
+          cargo cyclonedx --format json --spec-version 1.6 --describe binaries --target '${{ matrix.target }}' --target-in-filename
+          git diff --exit-code -- Cargo.lock
+          mv 'crustytts_bin_${{ matrix.target }}.cdx.json' 'crustytts-${{ matrix.target }}.cdx.json'
         shell: bash
 
       - name: Strip binary (Linux/macOS)
@@ -101,13 +113,17 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: crustytts-${{ matrix.target }}
-          path: crustytts-${{ matrix.target }}.${{ matrix.archive }}
+          path: |
+            crustytts-${{ matrix.target }}.${{ matrix.archive }}
+            crustytts-${{ matrix.target }}.cdx.json
           if-no-files-found: error
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
         with:
-          subject-path: crustytts-${{ matrix.target }}.${{ matrix.archive }}
+          subject-path: |
+            crustytts-${{ matrix.target }}.${{ matrix.archive }}
+            crustytts-${{ matrix.target }}.cdx.json
 
   release:
     name: Publish release
