@@ -138,7 +138,14 @@ fn write_atomic(
         }
     };
     let result = write(&mut file).and_then(|()| match std::fs::metadata(path) {
-        Ok(metadata) => file.set_permissions(metadata.permissions()),
+        Ok(metadata) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                std::os::unix::fs::chown(&temp, Some(metadata.uid()), Some(metadata.gid()))?;
+            }
+            file.set_permissions(metadata.permissions())
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     });
@@ -619,6 +626,41 @@ mod tests {
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o640
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overwrite_preserves_destination_group() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let primary = std::process::Command::new("id").arg("-g").output().unwrap();
+        assert!(primary.status.success());
+        let primary: u32 = String::from_utf8(primary.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let groups = std::process::Command::new("id").arg("-G").output().unwrap();
+        assert!(groups.status.success());
+        let groups = String::from_utf8(groups.stdout).unwrap();
+        let Some(group) = groups
+            .split_whitespace()
+            .map(|g| g.parse::<u32>().unwrap())
+            .find(|&g| g != primary)
+        else {
+            eprintln!("skipping overwrite_preserves_destination_group: no supplementary group differs from the primary group");
+            return;
+        };
+
+        let dir = TestDir::new();
+        let path = dir.0.join("group.wav");
+        std::fs::write(&path, b"old").unwrap();
+        std::os::unix::fs::chown(&path, None, Some(group)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&path, |file| file.write_all(b"new")).unwrap();
+        let metadata = std::fs::metadata(&path).unwrap();
+        assert_eq!(metadata.gid(), group);
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
     }
 
     #[cfg(unix)]
