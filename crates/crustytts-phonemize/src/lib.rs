@@ -88,7 +88,9 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             // Unsupported symbols can make voice-g2p discard the entire group.
             // Keep its supported punctuation, while retaining the known core.
             let separated_currency = word.is_empty()
-                && token.ends_with(['£', '€'])
+                && token.strip_suffix(['£', '€']).is_some_and(|prefix| {
+                    prefix.chars().all(|c| matches!(c, '(' | '"' | '“' | '‘'))
+                })
                 && tokens
                     .clone()
                     .find(|next| {
@@ -890,6 +892,18 @@ mod tests {
         let out = phonemize("A budget of € ~20 a day.");
         assert_eq!(out.phonemes, "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA.");
         assert!(out.spelled_out.is_empty());
+    }
+
+    #[test]
+    fn separated_currency_rejects_unsupported_sign_affix() {
+        for (text, expected) in [
+            ("A budget of ~£ 20 a day.", "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA."),
+            ("£ 20~", "twˈɛnti pˈWndz"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
     }
 
     #[test]
