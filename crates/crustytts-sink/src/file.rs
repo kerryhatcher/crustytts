@@ -142,7 +142,9 @@ fn write_atomic(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
-                std::os::unix::fs::chown(&temp, Some(metadata.uid()), Some(metadata.gid()))?;
+                if file.metadata()?.gid() != metadata.gid() {
+                    std::os::unix::fs::chown(&temp, None, Some(metadata.gid()))?;
+                }
             }
             file.set_permissions(metadata.permissions())
         }
