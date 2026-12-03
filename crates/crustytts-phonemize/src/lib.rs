@@ -80,6 +80,7 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
                 c.is_alphanumeric()
                     || c.is_ascii()
                     || matches!(c, '—' | '…' | '“' | '”' | '‘' | '’')
+                    || (matches!(c, '£' | '€') && word.chars().all(|c| c.is_ascii_digit()))
             }));
             continue;
         }
@@ -734,6 +735,15 @@ mod tests {
         let out = phonemize("hello🙂 world");
         assert_eq!(out.phonemes, "həlˈO wˈɜɹld");
         assert!(out.spelled_out.is_empty());
+    }
+
+    #[test]
+    fn supported_currency_prefixes_are_preserved() {
+        for (text, expected) in [("£20", "twˈɛnti pˈWndz"), ("€20", "twˈɛnti jˈʊɹOz")] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty());
+        }
     }
 
     #[test]
