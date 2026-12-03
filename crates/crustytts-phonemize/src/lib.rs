@@ -26,7 +26,7 @@ use voice_g2p::lexicon::Lexicon;
 use voice_g2p::token::TokenContext;
 use voice_g2p::{
     stress::{CONSONANTS, NON_QUOTE_PUNCTS, SUBTOKEN_JUNKS, VOWELS},
-    tokenizer::{subtokenize, tokenize_simple},
+    tokenizer::subtokenize,
 };
 use voice_g2p::{G2PConfig, G2P};
 
@@ -35,7 +35,7 @@ use std::collections::HashMap;
 #[cfg(feature = "oov-llm")]
 use std::sync::Mutex;
 
-/// Phonemize English text for Kokoro, guaranteeing no word is silently lost.
+/// Phonemize English text for Kokoro.
 ///
 /// This is a convenience wrapper for [`phonemize_with_oov`] with no OOV handler.
 /// Unknown words are spelled out letter by letter.
@@ -76,9 +76,8 @@ pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcom
             continue;
         }
         if word.is_empty() || is_known_word(word) {
-            // voice-g2p makes every currency, number and punctuation decision
-            // from the verbatim token, so only a rescued word core changes it.
-            prepared.push_str(&rescue_known_cores(token));
+            // Let voice-g2p handle currency, numbers and punctuation verbatim.
+            prepared.push_str(token);
             continue;
         }
 
@@ -549,51 +548,6 @@ fn is_known_word(word: &str) -> bool {
     }
 }
 
-/// Keep a dictionary word that an unsupported edge character would silence.
-///
-/// voice-g2p splits a whitespace token into punctuation pieces, then splits
-/// each piece into subtokens. A grouped piece whose subtoken neither resolves
-/// in the lexicon nor is junk goes to the eSpeak NG fallback, which this crate
-/// disables, so the whole piece is silent. When such subtokens only surround a
-/// core of letters, drop them so the word is spoken. Every other piece stays
-/// verbatim: numbers, currency signs and symbols keep voice-g2p's own handling.
-fn rescue_known_cores(token: &str) -> String {
-    let pieces = tokenize_simple(token);
-    if pieces
-        .iter()
-        .map(|piece| piece.text.as_str())
-        .collect::<String>()
-        != token
-    {
-        return token.to_string();
-    }
-    let lexicon = lexicon();
-    let is_junk = |sub: &str| sub.chars().all(|c| SUBTOKEN_JUNKS.contains(c));
-    let unsupported = |sub: &&String| !is_junk(sub) && !resolves(lexicon, sub);
-    let is_letters = |sub: &str| {
-        sub.chars().any(char::is_alphabetic)
-            && sub
-                .chars()
-                .all(|c| c.is_alphabetic() || matches!(c, '\'' | '‘' | '’'))
-    };
-    let mut out = String::with_capacity(token.len());
-    for piece in &pieces {
-        let subs = subtokenize(&piece.text);
-        let start = subs.iter().take_while(unsupported).count();
-        let end = subs.len() - subs[start..].iter().rev().take_while(unsupported).count();
-        let core = &subs[start..end];
-        let rescued = (start > 0 || end < subs.len())
-            && core.iter().any(|sub| is_letters(sub))
-            && core.iter().all(|sub| is_letters(sub) || is_junk(sub));
-        if rescued {
-            out.extend(core.iter().map(String::as_str));
-        } else {
-            out.push_str(&piece.text);
-        }
-    }
-    out
-}
-
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
 fn spaced_letters(word: &str) -> String {
     word.chars()
@@ -811,19 +765,10 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_affix_preserves_known_word() {
+    fn unsupported_affix_keeps_baseline_output() {
         let out = phonemize("hello🙂 world");
-        assert_eq!(out.phonemes, "həlˈO wˈɜɹld");
+        assert_eq!(out.phonemes, "wˈɜɹld");
         assert!(out.spelled_out.is_empty());
-    }
-
-    #[test]
-    fn unsupported_ascii_affixes_preserve_known_words() {
-        for text in ["hello~ world", "[hello] world"] {
-            let out = phonemize(text);
-            assert_eq!(out.phonemes, "həlˈO wˈɜɹld", "input: {text}");
-            assert!(out.spelled_out.is_empty());
-        }
     }
 
     #[test]
@@ -978,13 +923,8 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_edges_keep_word_cores_only() {
-        for (text, expected) in [
-            ("(hello~)", "(həlˈO)"),
-            ("well-known🙂", "wˌɛlnˈOn"),
-            ("20~", ""),
-            ("100%~", ""),
-        ] {
+    fn unsupported_numeric_edges_match_baseline() {
+        for (text, expected) in [("20~", ""), ("100%~", "")] {
             let out = phonemize(text);
             assert_eq!(out.phonemes, expected, "input: {text}");
             assert!(out.spelled_out.is_empty(), "input: {text}");
@@ -1003,9 +943,9 @@ mod tests {
     }
 
     #[test]
-    fn attached_grave_accents_preserve_known_words() {
+    fn grave_accents_match_baseline() {
         for (text, expected) in [
-            ("Try `help` for more.", "tɹˈI hˈɛlp fɔɹ mˈɔɹ."),
+            ("Try `help` for more.", "tɹˈI  fɔɹ mˈɔɹ."),
             ("hello ` world", "həlˈO “ wˈɜɹld"),
         ] {
             let out = phonemize(text);
