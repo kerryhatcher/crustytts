@@ -207,6 +207,9 @@ jobs:
         with:
           tool: nextest@0.9.152
 
+      - name: Test default proof command
+        run: cargo test --locked --test proof_process --target ${{ matrix.target }}
+
       - name: Test workspace
         run: cargo nextest run --workspace --exclude crustytts-harper --all-features --locked --target ${{ matrix.target }}
 

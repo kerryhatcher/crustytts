@@ -37,6 +37,7 @@ fmt:
     python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 test:
+    cargo test --locked --test proof_process
     cargo nextest run --workspace --exclude crustytts-harper --all-features --locked
     cargo test -p crustytts-harper --all-features --locked --tests
     cargo test --workspace --doc --all-features --locked

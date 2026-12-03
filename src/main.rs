@@ -935,7 +935,9 @@ fn proof_test(text: &str) {
     use crustytts_codespell::CodespellDict;
     use crustytts_core::ProofingStage;
     use crustytts_sentence::SentenceNormalizer;
-    use crustytts_spellcheck::{GrammarChecker, HarperChecker, OllamaProvider, SpellChecker};
+    #[cfg(feature = "harper")]
+    use crustytts_spellcheck::{GrammarChecker, HarperChecker};
+    use crustytts_spellcheck::{OllamaProvider, SpellChecker};
     use std::sync::OnceLock;
 
     static ENGINE: OnceLock<SpellChecker> = OnceLock::new();
@@ -997,7 +999,9 @@ fn proof_test(text: &str) {
     }
 
     // Grammar checker (diagnostic only)
+    #[cfg(feature = "harper")]
     let harper = HarperChecker::new();
+    #[cfg(feature = "harper")]
     match harper.correct(&after_codespell) {
         Ok(ref corrected) if corrected != &after_codespell => {
             println!("--- grammar: harper ---");
@@ -1005,6 +1009,8 @@ fn proof_test(text: &str) {
         }
         _ => println!("--- grammar: harper (no changes) ---"),
     }
+    #[cfg(not(feature = "harper"))]
+    println!("--- grammar: unavailable (build with the harper feature) ---");
 
     // Apply high-confidence spellcheck fixes (dictionary-only, no LLM).
     // The LLM stage is available via correct_full() for when a reliable model

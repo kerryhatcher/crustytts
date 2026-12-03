@@ -79,6 +79,11 @@ description = "Claude Code Stop hook TTS announcer — summarizes session transc
 keywords = ["tts", "claude", "kokoro", "text-to-speech", "notifications"]
 categories = ["text-processing", "multimedia::audio", "command-line-utilities"]
 
+[features]
+default = []
+# Enable Harper grammar suggestions in --proof.
+harper = ["crustytts-spellcheck/harper"]
+
 [[bin]]
 name = "crustytts"
 path = "src/main.rs"

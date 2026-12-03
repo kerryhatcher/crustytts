@@ -98,9 +98,11 @@ Try the pipeline stages directly:
 
 ```bash
 crustytts --spellcheck "Some text with typos"
-crustytts --proof "Text to proofread"      # spellcheck, grammar, then LLM
+crustytts --proof "Text to proofread"      # show preprocessing and spelling results
 crustytts --transcript chat.jsonl --cwd /path/to/project
 ```
+
+Harper grammar suggestions in `--proof` are optional. Build with `cargo build --release --features harper` to enable them; the default build reports that grammar suggestions are unavailable. The `crustytts-spellcheck` library also exposes Harper through its `harper` feature (or `full`).
 
 Write speech to a file instead of playing it. The format comes from the extension (`.wav` or `.ogg`):
 
