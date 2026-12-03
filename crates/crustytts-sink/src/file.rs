@@ -7,9 +7,10 @@
 //! Ogg output carries Opus, not Vorbis: libopus is the encoder that is
 //! available here, and Opus in Ogg is a standard container (RFC 7845).
 
-use std::io;
+use std::io::{self, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crustytts_core::{Audio, Error};
@@ -78,8 +79,40 @@ pub fn write_file(audio: &Audio, path: &Path, opts: EncodeOptions) -> Result<(),
         FileFormat::Wav => encode_wav(audio)?,
         FileFormat::Ogg => encode_ogg_opus(audio, opts.ogg_bitrate_kbps)?,
     };
-    std::fs::write(path, bytes)
+    write_atomic(path, |file| file.write_all(&bytes))
         .map_err(|e| Error::Audio(format!("cannot write {}: {e}", path.display())))
+}
+
+// Create the temporary file beside the target so the final rename stays on one filesystem.
+fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let (temp, mut file) = loop {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let temp = dir.join(format!(".crustytts-{}-{id}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => break (temp, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let result = write(&mut file);
+    drop(file);
+    let result = result.and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
 }
 
 /// Encode as a canonical 44-byte-header WAV: mono, 16-bit signed PCM.
@@ -479,6 +512,29 @@ mod tests {
             last.granule,
             pre_skip as u64 + 2 * audio.samples.len() as u64
         );
+    }
+
+    #[test]
+    fn failed_write_preserves_existing_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "crustytts-failure-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("clip.wav");
+        std::fs::write(&path, b"existing").unwrap();
+        let result = write_atomic(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("injected failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
