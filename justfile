@@ -57,6 +57,9 @@ deny:
 vet:
     cargo vet --locked
 
+semver:
+    cargo semver-checks --workspace --all-features --baseline-rev origin/main
+
 # Validate the Open Plugins manifest and plugin structure
 check-plugin:
     @echo "=== Plugin Structure ==="
