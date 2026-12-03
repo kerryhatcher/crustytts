@@ -761,6 +761,27 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
         }
     };
 
+    // A separate, stable lock file serializes rotation and appends across processes.
+    let lock_path = dir.join("spellout.lock");
+    let lock = match std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .and_then(|file| {
+            file.lock_exclusive()?;
+            Ok(file)
+        }) {
+        Ok(file) => file,
+        Err(e) => {
+            log(&format!(
+                "spellout: cannot lock {}: {e}",
+                lock_path.display()
+            ));
+            return;
+        }
+    };
+    let _lock = lock;
     let log_path = dir.join(SPELLOUT_FILE);
 
     // Rotate if current log exceeds size limit
