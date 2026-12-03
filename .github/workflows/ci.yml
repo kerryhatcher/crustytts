@@ -208,7 +208,10 @@ jobs:
           tool: nextest@0.9.152
 
       - name: Test workspace
-        run: cargo nextest run --workspace --all-features --locked --target ${{ matrix.target }}
+        run: cargo nextest run --workspace --exclude crustytts-harper --all-features --locked --target ${{ matrix.target }}
+
+      - name: Test Harper fork
+        run: cargo test -p crustytts-harper --all-features --locked --tests --target ${{ matrix.target }}
 
       - name: Test documentation
         run: cargo test --workspace --doc --all-features --locked --target ${{ matrix.target }}
