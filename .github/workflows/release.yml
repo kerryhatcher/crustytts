@@ -59,6 +59,7 @@ jobs:
         with:
           toolchain: 1.100.0
           target: ${{ matrix.target }}
+          cache: false
 
       - name: Build (release)
         run: cargo build --locked --release --target ${{ matrix.target }}
