@@ -14,6 +14,7 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/scripts/enrich_sbom.py'
+      - '.github/scripts/add_windows_dll.py'
       - 'dist-workspace.toml'
       - '**/Cargo.toml'
       - 'Cargo.lock'
@@ -81,12 +82,22 @@ jobs:
         with:
           python-version: '3.13'
 
+      # ort-sys 2.0.0-rc.12 expects these directories with Cargo 1.100's
+      # build output layout. The copied DLL is also required by the executable.
+      - name: Prepare ONNX Runtime directories (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p 'target/${{ matrix.target }}/dist/build/'{examples,deps}
+
       - name: Build and package with cargo-dist
         run: |
           cargo auditable build --locked --profile dist --target '${{ matrix.target }}' --workspace
           dist build --artifacts=local --target '${{ matrix.target }}'
           git diff --exit-code -- Cargo.lock
           cp 'target/distrib/crustytts-${{ matrix.target }}.${{ matrix.archive }}' .
+          if [ '${{ runner.os }}' = 'Windows' ]; then
+            python .github/scripts/add_windows_dll.py 'crustytts-${{ matrix.target }}.zip' 'target/${{ matrix.target }}/dist/build/DirectML.dll'
+          fi
         shell: bash
 
       - name: Generate dependency SBOM

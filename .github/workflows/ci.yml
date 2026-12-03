@@ -191,6 +191,18 @@ jobs:
           toolchain: 1.100.0
           target: ${{ matrix.target }}
 
+      # ort-sys 2.0.0-rc.12 expects these directories with Cargo 1.100's
+      # output layout; PATH lets the Windows loader find its copied DLL.
+      - name: Prepare ONNX Runtime directories (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for profile in release debug; do
+            path="$GITHUB_WORKSPACE/target/${{ matrix.target }}/$profile/build"
+            mkdir -p "$path/examples" "$path/deps"
+            cygpath -w "$path" >> "$GITHUB_PATH"
+          done
+
       - name: Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
