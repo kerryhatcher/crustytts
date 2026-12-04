@@ -10,7 +10,7 @@ keywords = ["spellcheck", "spelling", "text-processing", "tts"]
 categories = ["text-processing"]
 
 [features]
-default = ["symspell", "spellbook", "nlprule", "ollama"]
+default = ["full"]
 full = ["symspell", "spellbook", "nlprule", "harper", "ollama"]
 
 # Ollama-backed LlmProvider. Only this pulls in an HTTP client; implement

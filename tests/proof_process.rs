@@ -6,7 +6,13 @@ fn proof_reports_whether_harper_is_enabled() {
         .args(["--proof", "This is a test."])
         .output()
         .expect("run proof command");
-    assert!(output.status.success());
+    assert!(
+        output.status.success(),
+        "proof exited with {}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
     let stdout = String::from_utf8(output.stdout).expect("proof output is UTF-8");
     #[cfg(feature = "harper")]
     assert!(stdout.contains("--- grammar: harper"), "{stdout}");

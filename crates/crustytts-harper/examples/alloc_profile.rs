@@ -2,7 +2,7 @@
 //! Allocation is relatively more expensive in WASM than on native, so reducing
 //! allocs/word helps spell-check latency on lower-end devices.
 //!
-//! Run with: `cargo run --example alloc_profile -p harper-core --release`
+//! Run with: `cargo run --example alloc_profile -p crustytts-harper --release`
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
@@ -30,14 +30,22 @@ impl CountingAllocator {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "allocation profiling wraps the system allocator"
+)]
+// SAFETY: Both methods forward the original pointer and layout to the same
+// system allocator. The counters perform no allocation.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         self.alloc_count.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: The caller supplies a valid allocation layout.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         self.dealloc_count.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: The caller supplies a pointer and layout from this allocator.
         unsafe { System.dealloc(ptr, layout) }
     }
 }

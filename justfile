@@ -38,6 +38,7 @@ fmt:
 
 test:
     cargo test --locked --test proof_process
+    cargo test --locked --no-default-features --test proof_process
     cargo nextest run --workspace --exclude crustytts-harper --all-features --locked
     cargo test -p crustytts-harper --all-features --locked --tests
     cargo test --workspace --doc --all-features --locked
@@ -61,7 +62,7 @@ vet:
     cargo vet --locked
 
 semver:
-    cargo semver-checks --workspace --all-features --baseline-rev origin/main
+    CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo semver-checks --workspace --exclude crustytts-harper --all-features --baseline-rev origin/main
 
 # Validate the Open Plugins manifest and plugin structure
 check-plugin:

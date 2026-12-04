@@ -154,6 +154,13 @@ jobs:
       - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-vet@0.10.3
+      - name: Check audit baseline expiration
+        shell: bash
+        run: |
+          if grep -q '^\[\[exemptions\.' supply-chain/config.toml && [[ "$(date -u +%F)" > '2027-01-04' ]]; then
+            echo 'The cargo-vet bootstrap exemptions expired. Review the remaining dependencies before renewing.'
+            exit 1
+          fi
       - run: cargo vet --locked
 
   semver:
@@ -172,14 +179,18 @@ jobs:
           tool: cargo-semver-checks@0.52.0
       - name: Check public API compatibility
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
+          # The checker resolves an independent, disposable lockfile for each
+          # API snapshot. Keep publication-age enforcement on the project lock.
+          # The new Harper fork has no crate of the same name on the base revision.
+          export CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow
           breaking='^[a-z]+(\([^)]*\))?!:'
           if [[ "$PR_TITLE" =~ $breaking ]]; then
-            cargo semver-checks --workspace --all-features --baseline-rev "origin/$BASE_REF" --release-type major
+            cargo semver-checks --workspace --exclude crustytts-harper --all-features --baseline-rev "$BASE_SHA" --release-type major
           else
-            cargo semver-checks --workspace --all-features --baseline-rev "origin/$BASE_REF"
+            cargo semver-checks --workspace --exclude crustytts-harper --all-features --baseline-rev "$BASE_SHA"
           fi
 
   test:
@@ -229,6 +240,16 @@ jobs:
 
       - name: Test default proof command
         run: cargo test --locked --test proof_process --target ${{ matrix.target }}
+
+      # ort-sys may place DirectML.dll only in the debug profile directory
+      # when it cannot create Windows symlinks.
+      - name: Add ONNX Runtime DLL directory to the Windows test PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:GITHUB_WORKSPACE 'target/${{ matrix.target }}/debug')
+
+      - name: Test proof without default features
+        run: cargo test --locked --no-default-features --test proof_process --target ${{ matrix.target }}
 
       - name: Test workspace
         run: cargo nextest run --workspace --exclude crustytts-harper --all-features --locked --target ${{ matrix.target }}

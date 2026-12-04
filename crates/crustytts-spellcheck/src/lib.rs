@@ -19,8 +19,7 @@
 //!
 //! # Features
 //!
-//! - Default features: `symspell`, `spellbook`, `nlprule`, and `ollama`
-//! - `full` — enables all default features and `harper`
+//! - `full` (default) — enables `symspell`, `spellbook`, `nlprule`, `harper`, and `ollama`
 //! - `symspell` — frequency-weighted symmetric-delete spelling
 //! - `spellbook` — Hunspell-compatible dictionary with affix rules
 //! - `nlprule` — rule-based grammar checking via `LanguageTool`

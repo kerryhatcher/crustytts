@@ -1,7 +1,8 @@
 [package]
 edition = "2024"
 name = "crustytts-harper"
-version = "0.4.1"
+version.workspace = true
+rust-version.workspace = true
 build = "build.rs"
 autolib = false
 autobins = false
@@ -69,9 +70,6 @@ version = "0.4.0"
 version = "0.2.14"
 optional = true
 
-[dependencies.cached]
-version = "2.0.2"
-
 [dependencies.foldhash]
 version = "0.2.0"
 
@@ -110,7 +108,8 @@ version = "5.3.0"
 features = ["serde"]
 
 [dependencies.paste]
-version = "1.0.14"
+package = "pastey"
+version = "0.2.3"
 
 [dependencies.pulldown-cmark]
 version = "0.13.3"
@@ -171,5 +170,12 @@ version = "0.10.1"
 [dev-dependencies.rayon]
 version = "1.12.0"
 
-# Upstream code retains its own lint policy; workspace clippy still checks it.
-[lints]
+# The allocator profiling example is the only target that needs unsafe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+# Keep the upstream lint policy to avoid broad changes to the imported fork.
+pedantic = { level = "allow", priority = -1 }
+undocumented_unsafe_blocks = "deny"

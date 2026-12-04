@@ -102,7 +102,7 @@ crustytts --proof "Text to proofread"      # show preprocessing and spelling res
 crustytts --transcript chat.jsonl --cwd /path/to/project
 ```
 
-Harper grammar suggestions in `--proof` are optional. Build with `cargo build --release --features harper` to enable them; the default build reports that grammar suggestions are unavailable. The `crustytts-spellcheck` library also exposes Harper through its `harper` feature (or `full`).
+Default builds include Harper grammar suggestions in `--proof`. Build with `cargo build --release --no-default-features` to omit Harper. The `crustytts-spellcheck` library includes Harper through its default `full` feature and also exposes it as a standalone `harper` feature.
 
 Write speech to a file instead of playing it. The format comes from the extension (`.wav` or `.ogg`):
 

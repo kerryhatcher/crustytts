@@ -12,3 +12,11 @@ The affected crate is present in Cargo's lockfile and metadata, but is absent fr
 This exception applies only to these workspace builds. Cargo features are unified by the consuming application, so another consumer can enable Burn's Candle feature and activate the vulnerable package. It is not a safety claim about those consumers or an exception for the published `crustytts-spellcheck 0.4.0`, which has a separate vulnerable ZIP 8 path. Do not apply it to other projects or package versions.
 
 For local verification, `just audit` writes the unfiltered JSON report to standard output and applies the guard. `cargo audit` remains available for the unfiltered failing result. The guarded CI scan does not establish which dependencies are present in a final executable; retain release build evidence and verify shipped artifacts independently before making that claim.
+
+## Cargo-vet bootstrap baseline
+
+PR #9 introduces cargo-vet with imported audits and temporary exemptions for dependencies that lack sufficient audit evidence. The exemption list is versioned, with separate `safe-to-run` and `safe-to-deploy` criteria. `cargo vet --locked` continues to require audit evidence for dependency versions outside that baseline. The repository owner, @kerryhatcher, owns review of the remaining exemptions. CI fails after January 4, 2027 while any of these exemptions remain.
+
+## Yanked pin-project-lite releases
+
+On December 4, 2026, `0.2.19` was the only non-yanked version that met the workspace's dependency requirements. The lockfile update used a one-time publication-age override for that exact version. The workspace retains its seven-day minimum for normal resolution. The API compatibility checker resolves disposable dependency graphs independently and does not modify the workspace lockfile.

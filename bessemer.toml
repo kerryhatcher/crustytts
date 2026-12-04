@@ -1,3 +1,8 @@
 target-level = 3
 fail-on = "error"
 project-type = "cli-tui"
+
+[exempt]
+"cargo/workspace-lints" = "The Harper fork declares a separate policy to allow a documented GlobalAlloc implementation solely in its allocator profiling example. It denies unsafe code by default and requires safety comments."
+"cargo/license-dual" = "The Harper fork retains its upstream Apache-2.0 license. First-party workspace packages inherit MIT OR Apache-2.0."
+"release/trusted-publishing" = "The release workflow obtains its short-lived crates.io token from the pinned crates-io-auth-action via OIDC. The environment variable is Cargo's interface for that token."

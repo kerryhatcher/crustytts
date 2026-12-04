@@ -61,7 +61,7 @@ crustytts-kokoro = { version = "0.4.1", path = "crates/crustytts-kokoro" }
 crustytts-sink = { version = "0.4.1", path = "crates/crustytts-sink" }
 crustytts-voice = { version = "0.4.1", path = "crates/crustytts-voice" }
 crustytts-summarize = { version = "0.4.1", path = "crates/crustytts-summarize" }
-crustytts-spellcheck = { version = "0.4.1", path = "crates/crustytts-spellcheck" }
+crustytts-spellcheck = { version = "0.4.1", path = "crates/crustytts-spellcheck", default-features = false }
 crustytts-chatspeak = { version = "0.4.1", path = "crates/crustytts-chatspeak" }
 crustytts-sentence = { version = "0.4.1", path = "crates/crustytts-sentence" }
 crustytts-codespell = { version = "0.4.1", path = "crates/crustytts-codespell" }
@@ -80,7 +80,7 @@ keywords = ["tts", "claude", "kokoro", "text-to-speech", "notifications"]
 categories = ["text-processing", "multimedia::audio", "command-line-utilities"]
 
 [features]
-default = []
+default = ["harper"]
 # Enable Harper grammar suggestions in --proof.
 harper = ["crustytts-spellcheck/harper"]
 
@@ -104,7 +104,7 @@ crustytts-kokoro.workspace = true
 crustytts-sink.workspace = true
 crustytts-voice.workspace = true
 crustytts-summarize.workspace = true
-crustytts-spellcheck.workspace = true
+crustytts-spellcheck = { workspace = true, features = ["symspell", "spellbook", "nlprule", "ollama"] }
 crustytts-chatspeak.workspace = true
 crustytts-sentence.workspace = true
 crustytts-codespell.workspace = true
