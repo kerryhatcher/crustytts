@@ -25,8 +25,8 @@ CHAIN = [
     ("zip", "7.4.0"), ("candle-core", "0.9.2"),
     ("burn-candle", "0.19.1"), ("burn", "0.19.1"),
     ("harper-pos-utils", "3.2.0"), ("harper-brill", "3.2.0"),
-    ("crustytts-harper", "0.4.0"), ("crustytts-spellcheck", "0.4.0"),
-    ("crustytts", "0.4.0"),
+    ("crustytts-harper", "0.4.1"), ("crustytts-spellcheck", "0.4.1"),
+    ("crustytts", "0.4.1"),
 ]
 
 

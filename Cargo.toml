@@ -18,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -50,21 +50,21 @@ voice-g2p = "0.2.2"
 symspell = "0.5"
 spellbook = "0.4"
 nlprule = "0.6"
-harper-core = { package = "crustytts-harper", version = "0.4.0", path = "crates/crustytts-harper" }
+harper-core = { package = "crustytts-harper", version = "0.4.1", path = "crates/crustytts-harper" }
 
 # ── internal (lockstep) ────────────────────────────────────────────────────
-crustytts-core = { version = "0.4.0", path = "crates/crustytts-core" }
-crustytts-normalize = { version = "0.4.0", path = "crates/crustytts-normalize" }
-crustytts-phonemize = { version = "0.4.0", path = "crates/crustytts-phonemize" }
-crustytts-tokenizer = { version = "0.4.0", path = "crates/crustytts-tokenizer" }
-crustytts-kokoro = { version = "0.4.0", path = "crates/crustytts-kokoro" }
-crustytts-sink = { version = "0.4.0", path = "crates/crustytts-sink" }
-crustytts-voice = { version = "0.4.0", path = "crates/crustytts-voice" }
-crustytts-summarize = { version = "0.4.0", path = "crates/crustytts-summarize" }
-crustytts-spellcheck = { version = "0.4.0", path = "crates/crustytts-spellcheck" }
-crustytts-chatspeak = { version = "0.4.0", path = "crates/crustytts-chatspeak" }
-crustytts-sentence = { version = "0.4.0", path = "crates/crustytts-sentence" }
-crustytts-codespell = { version = "0.4.0", path = "crates/crustytts-codespell" }
+crustytts-core = { version = "0.4.1", path = "crates/crustytts-core" }
+crustytts-normalize = { version = "0.4.1", path = "crates/crustytts-normalize" }
+crustytts-phonemize = { version = "0.4.1", path = "crates/crustytts-phonemize" }
+crustytts-tokenizer = { version = "0.4.1", path = "crates/crustytts-tokenizer" }
+crustytts-kokoro = { version = "0.4.1", path = "crates/crustytts-kokoro" }
+crustytts-sink = { version = "0.4.1", path = "crates/crustytts-sink" }
+crustytts-voice = { version = "0.4.1", path = "crates/crustytts-voice" }
+crustytts-summarize = { version = "0.4.1", path = "crates/crustytts-summarize" }
+crustytts-spellcheck = { version = "0.4.1", path = "crates/crustytts-spellcheck" }
+crustytts-chatspeak = { version = "0.4.1", path = "crates/crustytts-chatspeak" }
+crustytts-sentence = { version = "0.4.1", path = "crates/crustytts-sentence" }
+crustytts-codespell = { version = "0.4.1", path = "crates/crustytts-codespell" }
 
 # ── root package (crustytts binary) ──────────────────────────────────────────
 

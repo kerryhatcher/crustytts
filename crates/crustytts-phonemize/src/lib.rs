@@ -15,17 +15,27 @@
 //! ```rust
 //! let out = crustytts_phonemize::phonemize("Claude deployed to kubernetes at 1:00");
 //! assert!(!out.phonemes.is_empty());
-//! // The optional espeak-ng fallback can recognize additional words.
+//! assert_eq!(out.spelled_out, vec!["kubernetes"]);
 //! ```
 
 use crustytts_core::{OovPhonemizer, Outcome, Phonemizer};
+use std::sync::OnceLock;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+use voice_g2p::lexicon::Lexicon;
+use voice_g2p::token::TokenContext;
+use voice_g2p::{G2P, G2PConfig};
+use voice_g2p::{
+    stress::{CONSONANTS, NON_QUOTE_PUNCTS, SUBTOKEN_JUNKS, VOWELS},
+    tokenizer::subtokenize,
+};
 
 #[cfg(feature = "oov-llm")]
 use std::collections::HashMap;
 #[cfg(feature = "oov-llm")]
 use std::sync::Mutex;
 
-/// Phonemize English text for Kokoro, guaranteeing no word is silently lost.
+/// Phonemize English text for Kokoro.
 ///
 /// This is a convenience wrapper for [`phonemize_with_oov`] with no OOV handler.
 /// Unknown words are spelled out letter by letter.
@@ -40,25 +50,15 @@ pub fn phonemize(text: &str) -> Outcome {
 /// to the handler. If the handler returns phonemes, they are stitched directly
 /// into the output (bypassing the G2P engine). Otherwise the word falls through
 /// to letter-by-letter spelling.
+#[must_use]
 pub fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcome {
-    static ENGINE: std::sync::OnceLock<voice_g2p::G2P> = std::sync::OnceLock::new();
-    phonemize_with_engine(text, oov, ENGINE.get_or_init(voice_g2p::G2P::new))
-}
-
-fn phonemize_with_engine(
-    text: &str,
-    oov: Option<&dyn OovPhonemizer>,
-    engine: &voice_g2p::G2P,
-) -> Outcome {
     let normalized = crustytts_normalize::normalize(text);
 
     // Pass 1: build the prepared text for the G2P engine, collecting OOV
     // phonemes separately so they aren't fed back through the G2P.
     let mut prepared = String::with_capacity(normalized.len());
     let mut spelled_out = Vec::new();
-    // (token_index, oov_phonemes) for tokens the OOV handler resolved
-    let mut oov_replacements: Vec<(usize, String)> = Vec::new();
-    let mut token_idx = 0;
+    let mut mappings = Vec::new();
 
     for token in normalized.split_whitespace() {
         if !prepared.is_empty() {
@@ -66,9 +66,20 @@ fn phonemize_with_engine(
         }
 
         let (word, leading, trailing) = split_affixes(token);
-        if word.is_empty() || phonemize_word(engine, word).is_some() {
+        // Input must never reach the converter as one of its override keys.
+        if SENTINELS
+            .iter()
+            .any(|(key, _)| word.eq_ignore_ascii_case(key))
+        {
+            spelled_out.push(word.to_string());
+            prepared.push_str(leading);
+            prepared.push_str(&spaced_letters(word));
+            prepared.push_str(trailing);
+            continue;
+        }
+        if word.is_empty() || is_known_word(word) {
+            // Let voice-g2p handle currency, numbers and punctuation verbatim.
             prepared.push_str(token);
-            token_idx += 1;
             continue;
         }
 
@@ -79,14 +90,22 @@ fn phonemize_with_engine(
         {
             let trimmed = phonemes.trim().to_string();
             if !trimmed.is_empty() {
-                // Insert one known placeholder word so the G2P output keeps
-                // the same token count. Spelling the OOV word into multiple
-                // letter tokens leaves trailing letters behind when the
-                // single original token is replaced in pass 3.
-                oov_replacements.push((token_idx, format!("{leading}{trimmed}{trailing}")));
-                prepared.push_str(leading);
-                prepared.push_str("test");
-                prepared.push_str(trailing);
+                // The sentinel is standalone: grouped tokens bypass overrides.
+                // Unsupported affixes have no spoken output.
+                prepared.extend(
+                    leading
+                        .chars()
+                        .filter(|c| matches!(c, '(' | '"' | '“' | '‘')),
+                );
+                let (sentinel, prefix) = sentinel_for(&trimmed);
+                prepared.push_str(sentinel);
+                prepared.extend(trailing.chars().filter(|c| {
+                    matches!(
+                        c,
+                        ')' | '"' | '”' | '„' | '’' | ',' | '.' | '!' | '?' | ':' | ';' | '…' | '—'
+                    )
+                }));
+                mappings.push((trimmed, prefix));
                 handled = true;
             }
         }
@@ -97,22 +116,27 @@ fn phonemize_with_engine(
             prepared.push_str(&spaced_letters(word));
             prepared.push_str(trailing);
         }
-
-        token_idx += 1;
     }
 
-    // Pass 2: run the G2P engine on the prepared text (with spelled-out placeholders)
-    let raw_phonemes = engine
-        .convert(&prepared)
-        .map_or_default(|p| p.trim().to_string());
-
-    // Pass 3: stitch OOV phonemes into the G2P output, replacing the
-    // spelled-out-letter phonemes for those tokens.
-    let phonemes = if oov_replacements.is_empty() {
-        raw_phonemes
-    } else {
-        stitch_oov_phonemes(&raw_phonemes, &oov_replacements)
-    };
+    // Replace markers in order, without interpreting symbols in the mapped IPA.
+    let converted = g2p().convert(&prepared).unwrap_or_default();
+    let mut pieces = converted.split(MARKER);
+    let mut phonemes = String::new();
+    for (mapping, prefix) in &mappings {
+        if let Some(piece) = pieces.next() {
+            let piece = if *prefix == '\0' {
+                piece
+            } else {
+                piece.strip_suffix(*prefix).unwrap_or(piece)
+            };
+            phonemes.push_str(piece);
+            phonemes.push_str(mapping);
+        }
+    }
+    for piece in pieces {
+        phonemes.push_str(piece);
+    }
+    let phonemes = phonemes.trim().to_string();
 
     Outcome {
         phonemes,
@@ -120,24 +144,63 @@ fn phonemize_with_engine(
     }
 }
 
-/// Replace spelled-out-letter phoneme sequences with OOV phonemes.
-///
-/// The G2P engine turns "K U B E R N E T E S" into something like
-/// "kˈA jˈu bˈi ...". We find each token boundary (space) and swap in
-/// the OOV phonemes for the tokens at the recorded indices.
-fn stitch_oov_phonemes(raw: &str, replacements: &[(usize, String)]) -> String {
-    let tokens: Vec<&str> = raw.split_whitespace().collect();
-    let mut result = Vec::with_capacity(tokens.len());
-
-    for (i, token) in tokens.iter().enumerate() {
-        if let Some((_, oov_phonemes)) = replacements.iter().find(|(idx, _)| *idx == i) {
-            result.push(oov_phonemes.as_str());
-        } else {
-            result.push(token);
-        }
+// An empty executable path cannot name a program, even if PATH changes.
+fn g2p_config() -> G2PConfig {
+    G2PConfig {
+        espeak_path: String::new(),
     }
+}
 
-    result.join(" ")
+// Private-use marker is absent from the Kokoro vocabulary and survives the
+// two legacy substitutions (ɾ -> T and ʔ -> t) in voice-g2p.
+const MARKER: char = '\u{e000}';
+#[cfg(test)]
+static G2P_INITIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(test)]
+static LEXICON_INITIALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+const SENTINELS: [(&str, char); 4] = [
+    ("crustyttsplaceholderconsonant", 'k'),
+    ("crustyttsplaceholdervowel", 'a'),
+    ("crustyttsplaceholderpunct", '.'),
+    ("crustyttsplaceholderneutral", '\0'),
+];
+
+fn sentinel_for(phonemes: &str) -> (&'static str, char) {
+    let index = phonemes
+        .chars()
+        .find_map(|c| {
+            if VOWELS.contains(c) {
+                Some(1)
+            } else if CONSONANTS.contains(c) {
+                Some(0)
+            } else if NON_QUOTE_PUNCTS.contains(c) {
+                Some(2)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(3);
+    SENTINELS[index]
+}
+
+fn g2p() -> &'static G2P {
+    static INSTANCE: OnceLock<G2P> = OnceLock::new();
+    INSTANCE.get_or_init(|| {
+        #[cfg(test)]
+        G2P_INITIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+        let overrides = SENTINELS
+            .iter()
+            .map(|(word, prefix)| {
+                let value = if *prefix == '\0' {
+                    MARKER.to_string()
+                } else {
+                    format!("{prefix}{MARKER}")
+                };
+                ((*word).to_string(), value)
+            })
+            .collect();
+        G2P::with_config(g2p_config()).with_overrides(overrides)
+    })
 }
 
 /// Convenience wrapper returning just the phoneme string.
@@ -208,10 +271,6 @@ impl OllamaOovPhonemizer {
 #[cfg(feature = "oov-llm")]
 impl OovPhonemizer for OllamaOovPhonemizer {
     fn phonemize_oov(&self, word: &str) -> Option<String> {
-        #[derive(serde::Deserialize)]
-        struct OllamaResponse {
-            response: Option<String>,
-        }
         // Check cache first
         {
             let cache = self.cache.lock().ok()?;
@@ -243,6 +302,10 @@ impl OovPhonemizer for OllamaOovPhonemizer {
         );
 
         let result = (|| -> Result<Option<String>, String> {
+            #[derive(serde::Deserialize)]
+            struct OllamaResponse {
+                response: Option<String>,
+            }
             let resp = reqwest::blocking::Client::new()
                 .post(&self.endpoint)
                 .timeout(std::time::Duration::from_secs(self.timeout_secs))
@@ -304,11 +367,8 @@ impl OovPhonemizer for OllamaOovPhonemizer {
 ///
 /// let out = phonemize_with_oov("deployed to kubernetes", Some(&mapping));
 /// assert!(out.spelled_out.is_empty());
-/// assert!(!out.phonemes.is_empty());
+/// assert!(out.phonemes.contains("kjˈu"));
 /// ```
-///
-/// The handler is consulted only when the built-in engine, including its
-/// optional espeak-ng fallback, cannot pronounce a word.
 ///
 /// Mappings are case-insensitive: looking up "Kubernetes" or "KUBERNETES"
 /// will match an entry for "kubernetes".
@@ -382,7 +442,7 @@ impl CustomMapping {
     /// Requires the `json-import` feature.
     ///
     /// # Errors
-    /// Returns an error if the file cannot be read or contains invalid mappings.
+    /// Returns an error if the file cannot be read or is not valid JSON.
     #[cfg(feature = "json-import")]
     pub fn from_json_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
         let file = std::fs::File::open(path.as_ref())?;
@@ -449,11 +509,44 @@ impl OovPhonemizer for CustomMapping {
 
 // ── internals ───────────────────────────────────────────────────────────────────
 
-/// Phonemize one word, returning `None` if the dictionary had nothing for it.
-fn phonemize_word(engine: &voice_g2p::G2P, word: &str) -> Option<String> {
-    let phonemes = engine.convert(word).ok()?;
-    let phonemes = phonemes.trim();
-    (!phonemes.is_empty()).then(|| phonemes.to_string())
+fn lexicon() -> &'static Lexicon {
+    static LEXICON: OnceLock<Lexicon> = OnceLock::new();
+    LEXICON.get_or_init(|| {
+        #[cfg(test)]
+        LEXICON_INITIALIZATIONS.fetch_add(1, Ordering::SeqCst);
+        Lexicon::new()
+    })
+}
+
+// The lexicon also resolves inflections, numbers and symbols without espeak.
+fn resolves(lexicon: &Lexicon, word: &str) -> bool {
+    lexicon.is_known(word, "")
+        || lexicon
+            .call(
+                word,
+                None,
+                "",
+                None,
+                None,
+                false,
+                "",
+                &TokenContext::default(),
+            )
+            .0
+            .is_some()
+}
+
+/// Check dictionary membership without invoking the G2P fallback.
+fn is_known_word(word: &str) -> bool {
+    let lexicon = lexicon();
+    resolves(lexicon, word) || {
+        let parts = subtokenize(word);
+        parts.len() > 1
+            && parts.concat() == word
+            && parts.iter().all(|part| {
+                part.chars().all(|c| SUBTOKEN_JUNKS.contains(c)) || resolves(lexicon, part)
+            })
+    }
 }
 
 /// Rewrite a word as space-separated capital letters: "nginx" -> "N G I N X".
@@ -482,21 +575,6 @@ fn split_affixes(token: &str) -> (&str, &str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // OOV behavior must not depend on whether the host has espeak-ng installed.
-    fn phonemize_with_oov(text: &str, oov: Option<&dyn OovPhonemizer>) -> Outcome {
-        static ENGINE: std::sync::OnceLock<voice_g2p::G2P> = std::sync::OnceLock::new();
-        let engine = ENGINE.get_or_init(|| {
-            voice_g2p::G2P::with_config(voice_g2p::G2PConfig {
-                espeak_path: String::new(),
-            })
-        });
-        phonemize_with_engine(text, oov, engine)
-    }
-
-    fn phonemize(text: &str) -> Outcome {
-        phonemize_with_oov(text, None)
-    }
 
     #[test]
     fn oov_words_are_spelled_not_dropped() {
@@ -555,7 +633,387 @@ mod tests {
         assert_eq!(phonemize("...").spelled_out, [] as [std::string::String; 0]);
     }
 
+    #[test]
+    fn baseline_pronunciations_do_not_require_espeak() {
+        assert!(!std::path::Path::new(&g2p_config().espeak_path).exists());
+        for (text, expected) in [
+            ("NASA", "nˈæsə"),
+            ("HELLO", "həlˈO"),
+            ("a", "ɐ"),
+            ("A", "ˈA"),
+            ("q", "kjˈu"),
+            ("I", "ˌI"),
+            ("x.", "ˈɛks."),
+            ("(hello),", "(həlˈO),"),
+            ("don’t", "dˈOnt"),
+            ("U.S.A.", "jˌuˈɛsˈA."),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn dictionary_compounds_are_not_spelled() {
+        let out = phonemize("well-known");
+        assert_eq!(out.phonemes, "wˌɛlnˈOn");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        let out = phonemize("state-of-the-art");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        assert_ne!(out.phonemes, "");
+    }
+
+    #[test]
+    fn dictionary_compounds_with_separator_runs_are_not_spelled() {
+        for (text, expected) in [
+            ("well--known", "wˌɛlnˈOn"),
+            ("and/or", "ænd ɔɹ"),
+            ("ice_cream", "ˌIskɹˈim"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn mappings_follow_expanded_tokens() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        let out = phonemize_with_oov("42 kubernetesx", Some(&mapping));
+        assert_eq!(out.phonemes, "fˈɔɹTi tˈu mˈæpɪŋ");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        let out = phonemize_with_oov("nginx kubernetesx", Some(&mapping));
+        assert_eq!(out.phonemes, "ˈɛn ʤˈi ˌI ˈɛn ˈɛks mˈæpɪŋ");
+        assert_eq!(out.spelled_out, ["nginx"]);
+    }
+
+    #[test]
+    fn mapped_conversions_initialize_caches_once() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for text in ["kubernetesx", "hello kubernetesx", "42 kubernetesx"] {
+            assert!(
+                phonemize_with_oov(text, Some(&mapping))
+                    .phonemes
+                    .contains("mˈæpɪŋ")
+            );
+        }
+        assert_eq!(G2P_INITIALIZATIONS.load(Ordering::SeqCst), 1);
+        assert_eq!(LEXICON_INITIALIZATIONS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn input_sentinel_cannot_consume_mapping() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        let key = "CrUsTyTtSpLaCeHoLdErCoNsOnAnT";
+        let alone = phonemize(key);
+        assert_ne!(alone.phonemes, "");
+        assert_ne!(alone.phonemes, "k");
+        let combined = phonemize_with_oov(&format!("{key} kubernetesx"), Some(&mapping));
+        assert_eq!(combined.phonemes, format!("{} mˈæpɪŋ", alone.phonemes));
+        assert_eq!(combined.spelled_out, [key]);
+        let bare = phonemize("crustyttsplaceholderconsonant");
+        assert_eq!(bare.phonemes, alone.phonemes);
+        assert_eq!(bare.spelled_out, ["crustyttsplaceholderconsonant"]);
+    }
+
+    #[test]
+    fn mapping_survives_grouped_punctuation() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for text in ["kubernetesx-", "[kubernetesx]", "kubernetesx"] {
+            let out = phonemize_with_oov(text, Some(&mapping));
+            assert_eq!(out.phonemes, "mˈæpɪŋ", "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn mapping_preserves_supported_pause_and_quote_affixes() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for (known, mapped, known_expected, mapped_expected) in [
+            ("hello…", "kubernetesx…", "həlˈO…", "mˈæpɪŋ…"),
+            ("hello—", "kubernetesx—", "həlˈO—", "mˈæpɪŋ—"),
+            ("‘hello’", "‘kubernetesx’", "“həlˈO”", "“mˈæpɪŋ”"),
+            ("(hello),", "(kubernetesx),", "(həlˈO),", "(mˈæpɪŋ),"),
+            ("“hello”", "“kubernetesx”", "“həlˈO”", "“mˈæpɪŋ”"),
+        ] {
+            assert_eq!(phonemize(known).phonemes, known_expected);
+            let out = phonemize_with_oov(mapped, Some(&mapping));
+            assert_eq!(out.phonemes, mapped_expected, "input: {mapped}");
+            assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        }
+    }
+
+    #[test]
+    fn mapping_preserves_raw_phonemes() {
+        let mapping = CustomMapping::new().with_mapping("rawipax", "ɾʔt");
+        let out = phonemize_with_oov("rawipax", Some(&mapping));
+        assert_eq!(out.phonemes, "ɾʔt");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        let out = phonemize_with_oov("hello rawipax world", Some(&mapping));
+        assert_eq!(out.phonemes, "həlˈO ɾʔt wˈɜɹld");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        let mapping = CustomMapping::new().with_mapping("rawipax", "ɾʔ");
+        assert_eq!(phonemize_with_oov("rawipax", Some(&mapping)).phonemes, "ɾʔ");
+    }
+
+    #[test]
+    fn multiple_mappings_preserve_marker_and_context() {
+        let mapping = CustomMapping::new()
+            .with_mapping("rawipax", "ɾʔ\u{e000}t")
+            .with_mapping("otherunknownx", "ˈæ");
+        let out = phonemize_with_oov("rawipax otherunknownx rawipax", Some(&mapping));
+        assert_eq!(out.phonemes, "ɾʔ\u{e000}t ˈæ ɾʔ\u{e000}t");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+    }
+
+    #[test]
+    fn unsupported_affix_keeps_baseline_output() {
+        let out = phonemize("hello🙂 world");
+        assert_eq!(out.phonemes, "wˈɜɹld");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+    }
+
+    #[test]
+    fn spoken_symbols_match_baseline() {
+        for (text, expected) in [
+            ("100%", "wˈʌn hˈʌndɹəd pəɹsˈɛnt"),
+            ("A & B", "ˈA ænd bˈi"),
+            ("2 + 2", "tˈu plˈʌs tˈu"),
+            ("C++", "sˈi plˈʌs plˈʌs"),
+            ("hello @ world", "həlˈO æt wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn decimal_and_grouped_currency_match_baseline() {
+        for (text, expected) in [
+            ("£20.50", "twˈɛnti pˈWndz ænd fˈɪfti pˈɛns"),
+            ("€20.50", "twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts"),
+            ("£1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd pˈWndz"),
+            ("€1,200", "wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_matches_baseline() {
+        for (text, expected) in [
+            ("£ 20", "twˈɛnti pˈWndz"),
+            ("€ 20.50", "twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts"),
+            (
+                "Her rent is € 1,200.",
+                "hˌɜɹ ɹˈɛnt ɪz  wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz.",
+            ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_with_leading_decimal_matches_baseline() {
+        for (text, expected) in [("£ .50", "fˈɪfti pˈɛns"), ("€ .50", "fˈɪfti sˈɛnts")] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_survives_punctuation() {
+        for (text, expected) in [
+            ("She paid (£ 20).", "ʃˌi pˈAd ( twˈɛnti pˈWndz)."),
+            (
+                "It cost “€ 20.50”.",
+                "ˌɪt kˈɔst “ twˈɛnti jˈʊɹOz ænd fˈɪfti sˈɛnts”.",
+            ),
+            ("It costs £ ( 20 ).", "ˌɪt kˈɔsts  ( twˈɛnti pˈWndz )."),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_does_not_cross_unsupported_affix() {
+        let out = phonemize("A budget of € ~20 a day.");
+        assert_eq!(out.phonemes, "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA.");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+    }
+
+    #[test]
+    fn separated_currency_rejects_unsupported_sign_affix() {
+        for (text, expected) in [
+            ("A budget of ~£ 20 a day.", "ˈA bˈʌʤət ʌv  twˈɛnti ɐ dˈA."),
+            ("£ 20~", ""),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn currency_sign_affixes_match_baseline() {
+        for (text, expected) in [
+            ("£ ,50", "fˈɪfti pˈWndz"),
+            ("$£ 20", "twˈɛnti"),
+            ("¥£ 20", "twˈɛnti pˈWndz"),
+            ("¥€ 20", "twˈɛnti jˈʊɹOz"),
+            ("It costs —£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("It costs :£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("It costs )£ 20.", "ˌɪt kˈɔsts  twˈɛnti."),
+            ("£ .50~", ""),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn separated_currency_crosses_colon_and_em_dash() {
+        for (text, expected) in [
+            (
+                "Budget in £: 20 per day.",
+                "bˈʌʤət ˈɪn : twˈɛnti pˈWndz pɜɹ dˈA.",
+            ),
+            (
+                "It costs £ — 20, at most.",
+                "ˌɪt kˈɔsts  — twˈɛnti pˈWndz, æt mˈOst.",
+            ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn baseline_sentence_punctuation_is_preserved() {
+        for (text, expected) in [
+            (
+                "She said, “Hello!” Then she left.",
+                "ʃˌi sˈɛd, “həlˈO!” ðˈɛn ʃi lˈɛft.",
+            ),
+            (
+                "We bought tea (and coffee), too.",
+                "wˌi bˈɔt tˈi (ænd kˈɔfi), tˈu.",
+            ),
+            (
+                "The sale is 100% off — really!",
+                "ðə sˈAl ɪz wˈʌn hˈʌndɹəd pəɹsˈɛnt ˈɔf — ɹˈiᵊli!",
+            ),
+            (
+                "It cost €1,200, including tax.",
+                "ˌɪt kˈɔst wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz, ɪnklˈudɪŋ tˈæks.",
+            ),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn unsupported_numeric_edges_match_baseline() {
+        for (text, expected) in [("20~", ""), ("100%~", "")] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn low_double_quote_closes_known_and_mapped_words() {
+        let mapping = CustomMapping::new().with_mapping("kubernetesx", "mˈæpɪŋ");
+        for (text, expected) in [("“hello„", "“həlˈO”"), ("“kubernetesx„", "“mˈæpɪŋ”")]
+        {
+            let out = phonemize_with_oov(text, Some(&mapping));
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn grave_accents_match_baseline() {
+        for (text, expected) in [
+            ("Try `help` for more.", "tɹˈI  fɔɹ mˈɔɹ."),
+            ("hello ` world", "həlˈO “ wˈɜɹld"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn grave_wrapped_symbols_remain_silent() {
+        for (text, expected) in [
+            ("Try `C++` for more.", "tɹˈI  fɔɹ mˈɔɹ."),
+            ("C++", "sˈi plˈʌs plˈʌs"),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
+    #[test]
+    fn standalone_grave_accent_matches_baseline() {
+        let out = phonemize("hello ` world");
+        assert_eq!(out.phonemes, "həlˈO “ wˈɜɹld");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+    }
+
+    #[test]
+    fn supported_currency_prefixes_are_preserved() {
+        for (text, expected) in [("£20", "twˈɛnti pˈWndz"), ("€20", "twˈɛnti jˈʊɹOz")] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+        }
+    }
+
+    #[test]
+    fn baseline_sentence_context_is_preserved() {
+        for (text, expected) in [
+            ("I read the book yesterday", "ˌI ɹˈɛd ðə bˈʊk jˈɛstəɹdˌA"),
+            (
+                "I will read the book tomorrow",
+                "ˌI wɪl ɹˈid ðə bˈʊk təmˈɑɹO",
+            ),
+            ("NASA (hello), don’t move.", "nˈæsə (həlˈO), dˈOnt  mˈuv."),
+        ] {
+            let out = phonemize(text);
+            assert_eq!(out.phonemes, expected, "input: {text}");
+            assert!(out.spelled_out.is_empty(), "input: {text}");
+        }
+    }
+
     // ── CustomMapping tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn custom_mapping_takes_precedence_for_unknown_word() {
+        let word = "kubernetesx";
+        assert!(!is_known_word(word));
+        let mapping = CustomMapping::new().with_mapping(word, "mˈæpɪŋ");
+
+        let out = phonemize_with_oov(word, Some(&mapping));
+
+        assert_eq!(out.phonemes, "mˈæpɪŋ");
+        assert_eq!(out.spelled_out, [] as [std::string::String; 0]);
+    }
 
     #[test]
     fn custom_mapping_covers_oov_word() {

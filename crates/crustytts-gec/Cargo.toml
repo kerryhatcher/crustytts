@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "T5-small ONNX grammar error correction for TTS proofreading"
+description = "T5-base ONNX grammar error correction for TTS proofreading"
 keywords = ["tts", "gec", "grammar", "onnx", "text-processing"]
 categories = ["text-processing"]
 

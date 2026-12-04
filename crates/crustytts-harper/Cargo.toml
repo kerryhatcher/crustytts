@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "crustytts-harper"
-version = "0.4.0"
+version = "0.4.1"
 build = "build.rs"
 autolib = false
 autobins = false
