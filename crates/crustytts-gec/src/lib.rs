@@ -138,6 +138,27 @@ mod onnx_impl {
             .commit_from_file(path)
             .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))
     }
+    fn load_tokenizer(path: &Path) -> Result<Tokenizer, GecError> {
+        let mut tokenizer = Tokenizer::from_file(path)
+            .map_err(|e| GecError::ModelLoad(format!("tokenizer: {e}")))?;
+        tokenizer
+            .with_truncation(None)
+            .map_err(|e| GecError::ModelLoad(format!("tokenizer: {e}")))?;
+        Ok(tokenizer)
+    }
+
+    fn encode_input(
+        tokenizer: &Tokenizer,
+        text: &str,
+        max_len: usize,
+    ) -> Result<Vec<i64>, GecError> {
+        let encoded = tokenizer
+            .encode(text, true)
+            .map_err(|e| GecError::Tokenize(e.to_string()))?;
+        let ids: Vec<i64> = encoded.get_ids().iter().map(|&v| i64::from(v)).collect();
+        decode::check_input_len(ids.len(), max_len)?;
+        Ok(ids)
+    }
     /// A thread-safe grammar corrector backed by split T5 ONNX graphs.
     pub struct T5OnnxCorrector {
         encoder: Mutex<Session>,
@@ -171,8 +192,7 @@ mod onnx_impl {
                 check(&inputs, &outputs)
                     .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?;
             }
-            let tokenizer = Tokenizer::from_file(&files.tokenizer)
-                .map_err(|e| GecError::ModelLoad(format!("tokenizer: {e}")))?;
+            let tokenizer = load_tokenizer(&files.tokenizer)?;
             let start_id = i64::from(tokenizer.token_to_id("<pad>").unwrap_or(0));
             let eos_id = i64::from(tokenizer.token_to_id("</s>").unwrap_or(1));
             Ok(Self {
@@ -211,12 +231,11 @@ mod onnx_impl {
             if self.max_output_length == 0 {
                 return Ok(String::new());
             }
-            let encoded = self
-                .tokenizer
-                .encode(format!("{}{text}", self.prefix), true)
-                .map_err(|e| GecError::Tokenize(e.to_string()))?;
-            let ids: Vec<i64> = encoded.get_ids().iter().map(|&v| i64::from(v)).collect();
-            decode::check_input_len(ids.len(), self.max_input_length)?;
+            let ids = encode_input(
+                &self.tokenizer,
+                &format!("{}{text}", self.prefix),
+                self.max_input_length,
+            )?;
             let len = ids.len();
             let mask = vec![1i64; len];
             let infer = |e: ort::Error| GecError::Inference(e.to_string());
@@ -304,6 +323,49 @@ mod onnx_impl {
             fn drop(&mut self) {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
+        }
+        #[test]
+        fn loaded_tokenizer_does_not_truncate_overlong_input() {
+            use tokenizers::{
+                models::wordlevel::WordLevel, pre_tokenizers::whitespace::Whitespace,
+                TruncationParams,
+            };
+
+            let temp = TempDir::new();
+            let mut tokenizer = Tokenizer::new(
+                WordLevel::builder()
+                    .vocab(
+                        [("[UNK]".to_owned(), 0), ("word".to_owned(), 1)]
+                            .into_iter()
+                            .collect(),
+                    )
+                    .unk_token("[UNK]".into())
+                    .build()
+                    .unwrap(),
+            );
+            tokenizer.with_pre_tokenizer(Some(Whitespace {}));
+            tokenizer
+                .with_truncation(Some(TruncationParams {
+                    max_length: 2,
+                    ..Default::default()
+                }))
+                .unwrap();
+            let path = temp.0.join("tokenizer.json");
+            tokenizer.save(&path, false).unwrap();
+            assert_eq!(
+                Tokenizer::from_file(&path)
+                    .unwrap()
+                    .encode("word word word", true)
+                    .unwrap()
+                    .len(),
+                2
+            );
+            let loaded = load_tokenizer(&path).unwrap();
+            assert!(matches!(
+                encode_input(&loaded, "word word word", 2),
+                Err(GecError::Tokenize(_))
+            ));
+            assert_eq!(encode_input(&loaded, "word word", 2).unwrap().len(), 2);
         }
         #[test]
         fn load_missing_dir_is_model_not_found() {
