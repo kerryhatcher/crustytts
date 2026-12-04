@@ -47,7 +47,7 @@ pub fn lex_weir_token(source: &[char]) -> FoundToken {
         lex_punctuation,
         lex_tabs,
         lex_spaces,
-        lex_newlines,
+        lex_weir_newlines,
         lex_plural_digit, // Before lex_number, which would match the initial digit
         lex_hex_number,   // Before lex_number, which would match the initial 0
         lex_long_decade,  // Before lex_number, which would match the digits up to the -s
@@ -274,6 +274,24 @@ fn lex_plural_digit(src: &[char]) -> Option<FoundToken> {
         }
     }
     None
+}
+
+fn lex_weir_newlines(source: &[char]) -> Option<FoundToken> {
+    let mut remainder = source;
+    let mut count = 0;
+
+    loop {
+        remainder = match remainder {
+            ['\r', '\n', rest @ ..] | ['\n', rest @ ..] => rest,
+            _ => break,
+        };
+        count += 1;
+    }
+
+    (count > 0).then_some(FoundToken {
+        token: TokenKind::Newline(count),
+        next_index: source.len() - remainder.len(),
+    })
 }
 
 fn lex_newlines(source: &[char]) -> Option<FoundToken> {

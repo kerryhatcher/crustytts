@@ -238,13 +238,6 @@ jobs:
         with:
           tool: nextest@0.9.152
 
-      # ort-sys may place DirectML.dll only in the debug profile directory
-      # when it cannot create Windows symlinks.
-      - name: Add ONNX Runtime DLL directory to the Windows test PATH
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:GITHUB_WORKSPACE 'target/${{ matrix.target }}/debug')
-
       - name: Test default proof command
         run: cargo test --locked --test proof_process --target ${{ matrix.target }}
 

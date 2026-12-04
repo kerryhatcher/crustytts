@@ -57,7 +57,7 @@ fn tag_file(
     // compare with snapshot
     let has_snapshot = snapshot_file.exists();
     if has_snapshot {
-        let snapshot = std::fs::read_to_string(snapshot_file)?;
+        let snapshot = std::fs::read_to_string(snapshot_file)?.replace("\r\n", "\n");
         if tagged == snapshot {
             return Ok(());
         }

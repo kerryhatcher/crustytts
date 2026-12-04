@@ -266,6 +266,21 @@ mod tests {
     use super::{AstExprNode, AstStmtNode, AstVariable, parse_str};
 
     #[test]
+    fn parses_crlf_rule_source() {
+        let ast = parse_str(
+            "let first \"first\"\r\n\r\nlet second \"second\"\nlet third \"third\"\r\n",
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(ast.stmts.len(), 3);
+        assert_eq!(
+            ast.get_variable_value("third"),
+            Some(&AstVariable::create_string("third"))
+        );
+    }
+
+    #[test]
     fn parses_single_var_stmt() {
         let ast = parse_str("let test \"to be this\"", true).unwrap();
 
