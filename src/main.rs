@@ -23,11 +23,11 @@
 /// dropping it silently.
 ///
 /// Environment variables:
-///   CLAUDE_TTS_LLM              Ollama model for summarization  (default: qwen3:8b)
-///   CLAUDE_TTS_SPELLCHECK_LLM   Ollama model for spellcheck    (default: qwen3:0.6b)
-///   CLAUDE_TTS_VOICE            Kokoro voice id                (default: af_heart)
-///   CRUSTYTTS_ONNX_MODEL        Path to Kokoro .onnx file      (auto-detected from HF cache)
-///   CRUSTYTTS_VOICE             Path to a voice .bin file      (auto-detected from HF cache)
+///   `CLAUDE_TTS_LLM`              Ollama model for summarization  (default: qwen3:8b)
+///   `CLAUDE_TTS_SPELLCHECK_LLM`   Ollama model for spellcheck    (default: qwen3:0.6b)
+///   `CLAUDE_TTS_VOICE`            Kokoro voice id                (default: `af_heart`)
+///   `CRUSTYTTS_ONNX_MODEL`        Path to Kokoro .onnx file      (auto-detected from HF cache)
+///   `CRUSTYTTS_VOICE`             Path to a voice .bin file      (auto-detected from HF cache)
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -36,7 +36,6 @@ use std::process::{Command, Stdio};
 
 use anyhow::Context;
 use crustytts_core::Outcome;
-use fs2::FileExt;
 use serde::Deserialize;
 
 // ── constants ──────────────────────────────────────────────────────────────────
@@ -95,7 +94,7 @@ fn kokoro_voice_path() -> Option<PathBuf> {
     None
 }
 
-/// Snapshot directories of the Kokoro ONNX repo in the HuggingFace cache.
+/// Snapshot directories of the Kokoro ONNX repo in the `HuggingFace` cache.
 fn onnx_snapshots() -> Vec<PathBuf> {
     let mut found = Vec::new();
     for hf_base in hf_cache_dirs() {
@@ -167,7 +166,7 @@ struct TranscriptEntry {
     role: Option<String>,
     message: Option<MessageBlock>,
     content: Option<serde_json::Value>,
-    /// CherryPi unified-log field — identifies the working directory for this session.
+    /// `CherryPi` unified-log field — identifies the working directory for this session.
     #[serde(default)]
     cwd: Option<String>,
 }
@@ -214,9 +213,8 @@ fn text_from_entry(entry: &TranscriptEntry) -> String {
         None => (entry.role.as_deref(), entry.content.as_ref()),
     };
 
-    match content.and_then(|c| c.as_str()) {
-        Some(s) => return s.to_string(),
-        None => {}
+    if let Some(s) = content.and_then(|c| c.as_str()) {
+        return s.to_string();
     }
 
     // Content might be an array of blocks: [{"type":"text","text":"..."}]
@@ -242,9 +240,9 @@ fn text_from_entry(entry: &TranscriptEntry) -> String {
     String::new()
 }
 
-/// Filter transcript entries by `cwd` (CherryPi unified-log field).
+/// Filter transcript entries by `cwd` (`CherryPi` unified-log field).
 ///
-/// CherryPi writes all sessions to a single `chat.jsonl`, keyed by `cwd`.
+/// `CherryPi` writes all sessions to a single `chat.jsonl`, keyed by `cwd`.
 /// Returns only entries whose `cwd` matches the given path. When `cwd` is
 /// `None`, all entries are returned (Claude Code behavior — one transcript
 /// per file).
@@ -280,16 +278,14 @@ fn build_context(entries: &[TranscriptEntry], max_chars: usize) -> String {
                 let truncated: String = text.chars().take(700).collect();
                 segments.push(format!("[Assistant]: {truncated}"));
             }
-            Some("user" | "human") => {
-                if !text.starts_with('<') {
-                    let truncated: String = text.chars().take(200).collect();
-                    segments.push(format!("[User]: {truncated}"));
-                }
+            Some("user" | "human") if !text.starts_with('<') => {
+                let truncated: String = text.chars().take(200).collect();
+                segments.push(format!("[User]: {truncated}"));
             }
-            _ => continue,
+            _ => {}
         }
 
-        let total: usize = segments.iter().map(|s| s.len()).sum();
+        let total: usize = segments.iter().map(std::string::String::len).sum();
         if total > max_chars {
             break;
         }
@@ -336,10 +332,11 @@ fn naive_fallback(context: &str) -> String {
             continue;
         }
         for end in ['.', '!', '?'] {
-            if let Some(idx) = text.find(end) {
-                if idx > 0 && idx < 140 {
-                    return text[..=idx].to_string();
-                }
+            if let Some(idx) = text.find(end)
+                && idx > 0
+                && idx < 140
+            {
+                return text[..=idx].to_string();
             }
         }
         if text.len() > 10 {
@@ -375,14 +372,14 @@ fn summarize(context: &str) -> String {
 
 /// Acquire an exclusive file lock at `/tmp/crustytts-speaker.lock`.
 ///
-/// Uses `flock(LOCK_EX)` via the `fs2` crate — the kernel queues waiters, so
+/// Uses the standard library's exclusive file lock — the OS queues waiters, so
 /// contending processes block here until the current speaker finishes. The lock
-/// is released automatically when the returned `File` is dropped (speak() returns
+/// is released automatically when the returned `File` is dropped (`speak()` returns
 /// or the process exits/crashes). No stale-lock cleanup needed.
 fn acquire_speaker_lock() -> Option<File> {
     match File::create(SPEAKER_LOCK) {
         Ok(file) => {
-            if let Err(e) = file.lock_exclusive() {
+            if let Err(e) = file.lock() {
                 log(&format!("speaker lock blocked: {e}"));
                 None
             } else {
@@ -536,27 +533,24 @@ fn parse_say_args(args: &[String]) -> anyhow::Result<SayArgs> {
 /// exit code says whether audio was produced.
 fn say(args: &[String]) -> anyhow::Result<()> {
     let args = parse_say_args(args)?;
-    match args.output {
-        Some(path) => {
-            let opts = crustytts_sink::EncodeOptions {
-                ogg_bitrate_kbps: args
-                    .ogg_bitrate_kbps
-                    .unwrap_or(crustytts_sink::DEFAULT_OGG_BITRATE_KBPS),
-            };
-            let audio = synthesize_kokoro(&args.text)?;
-            crustytts_sink::write_file(&audio, &path, opts)?;
-            eprintln!(
-                "wrote {} ({:.2}s at {} Hz)",
-                path.display(),
-                audio.duration_secs(),
-                audio.sample_rate
-            );
-        }
-        None => {
-            // Serialize with other speakers, as the hook path does.
-            let _lock = acquire_speaker_lock();
-            speak_kokoro(&args.text)?;
-        }
+    if let Some(path) = args.output {
+        let opts = crustytts_sink::EncodeOptions {
+            ogg_bitrate_kbps: args
+                .ogg_bitrate_kbps
+                .unwrap_or(crustytts_sink::DEFAULT_OGG_BITRATE_KBPS),
+        };
+        let audio = synthesize_kokoro(&args.text)?;
+        crustytts_sink::write_file(&audio, &path, opts)?;
+        eprintln!(
+            "wrote {} ({:.2}s at {} Hz)",
+            path.display(),
+            audio.duration_secs(),
+            audio.sample_rate
+        );
+    } else {
+        // Serialize with other speakers, as the hook path does.
+        let _lock = acquire_speaker_lock();
+        speak_kokoro(&args.text)?;
     }
     Ok(())
 }
@@ -565,20 +559,41 @@ fn say(args: &[String]) -> anyhow::Result<()> {
 ///
 /// Custom phoneme mappings are loaded from `CRUSTYTTS_CUSTOM_PHONEMES` env var (JSON file).
 /// When set, those mappings are checked before the OOV LLM handler.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the ordered speech pipeline is kept together"
+)]
 fn synthesize_kokoro(text: &str) -> anyhow::Result<crustytts_core::Audio> {
     use crustytts_chatspeak::ChatSpeakNormalizer;
     use crustytts_codespell::CodespellDict;
     use crustytts_core::{OovPhonemizer, ProofingPipeline, Synthesizer, Tokenizer};
     use crustytts_kokoro::KokoroOnnx;
-    use crustytts_phonemize::{phonemize_with_oov, CustomMapping, OllamaOovPhonemizer};
+    use crustytts_phonemize::{CustomMapping, OllamaOovPhonemizer, phonemize_with_oov};
     use crustytts_sentence::SentenceNormalizer;
     use crustytts_spellcheck::{OllamaProvider, SpellChecker};
     use crustytts_tokenizer::KokoroTokenizer;
     use crustytts_voice::load_voice;
     use std::sync::OnceLock;
 
-    // ── Pre-processing pipeline: chatspeak → sentence → codespell ──
     static PREPROCESS: OnceLock<ProofingPipeline> = OnceLock::new();
+    static SPELLCHECK: OnceLock<SpellChecker> = OnceLock::new();
+    static OOV: OnceLock<OllamaOovPhonemizer> = OnceLock::new();
+    static CUSTOM_PHONEMES: OnceLock<Option<CustomMapping>> = OnceLock::new();
+
+    struct ChainedOov<'a> {
+        custom: &'a Option<CustomMapping>,
+        llm: &'a OllamaOovPhonemizer,
+    }
+    impl OovPhonemizer for ChainedOov<'_> {
+        fn phonemize_oov(&self, word: &str) -> Option<String> {
+            self.custom
+                .as_ref()
+                .and_then(|m| m.phonemize_oov(word))
+                .or_else(|| self.llm.phonemize_oov(word))
+        }
+    }
+
+    // ── Pre-processing pipeline: chatspeak → sentence → codespell ──
     let preprocess = PREPROCESS.get_or_init(|| {
         ProofingPipeline::new()
             .push(ChatSpeakNormalizer::new())
@@ -590,7 +605,6 @@ fn synthesize_kokoro(text: &str) -> anyhow::Result<crustytts_core::Audio> {
         log(&format!("  preprocess: \"{text}\" -> \"{preprocessed}\""));
     }
 
-    static SPELLCHECK: OnceLock<SpellChecker> = OnceLock::new();
     let spellcheck = SPELLCHECK.get_or_init(|| {
         SpellChecker::new()
             .allow("kubernetes")
@@ -607,11 +621,9 @@ fn synthesize_kokoro(text: &str) -> anyhow::Result<crustytts_core::Audio> {
             .with_llm(OllamaProvider::new(spellcheck_model()).with_timeout(5))
     });
 
-    static OOV: OnceLock<OllamaOovPhonemizer> = OnceLock::new();
     let oov = OOV.get_or_init(|| OllamaOovPhonemizer::new(spellcheck_model()).with_timeout(5));
 
     // ── Custom phoneme mappings (loaded once from CRUSTYTTS_CUSTOM_PHONEMES) ──
-    static CUSTOM_PHONEMES: OnceLock<Option<CustomMapping>> = OnceLock::new();
     let custom = CUSTOM_PHONEMES.get_or_init(|| {
         let env_path = std::env::var("CRUSTYTTS_CUSTOM_PHONEMES").ok()?;
         match CustomMapping::from_json_file(&env_path) {
@@ -632,18 +644,6 @@ fn synthesize_kokoro(text: &str) -> anyhow::Result<crustytts_core::Audio> {
     });
 
     // Build the OOV handler chain: custom mappings → LLM fallback
-    struct ChainedOov<'a> {
-        custom: &'a Option<CustomMapping>,
-        llm: &'a OllamaOovPhonemizer,
-    }
-    impl OovPhonemizer for ChainedOov<'_> {
-        fn phonemize_oov(&self, word: &str) -> Option<String> {
-            self.custom
-                .as_ref()
-                .and_then(|m| m.phonemize_oov(word))
-                .or_else(|| self.llm.phonemize_oov(word))
-        }
-    }
     let handler = ChainedOov { custom, llm: oov };
 
     let corrected = match spellcheck.correct_with_llm(&preprocessed) {
@@ -721,6 +721,10 @@ fn ensure_spellout_dir() -> std::io::Result<PathBuf> {
 }
 
 /// Format the current UTC time as an ISO 8601 string (no extra deps needed).
+#[expect(
+    clippy::many_single_char_names,
+    reason = "variables follow the civil date conversion algorithm"
+)]
 fn utc_iso_now() -> String {
     let dur = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -733,10 +737,10 @@ fn utc_iso_now() -> String {
     let s = rem % 60;
 
     // Days to date (civil-from-rd algorithm, no leap-second tables)
-    let z = days as i64 + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let z = i64::try_from(days).unwrap_or(i64::MAX - 719_468) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -744,11 +748,12 @@ fn utc_iso_now() -> String {
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let yr = if mo <= 2 { y + 1 } else { y };
 
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", yr, mo, d, h, m, s)
+    format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
 /// Write a single JSONL entry recording a spelled-out utterance.
 fn log_spelled_out(original_text: &str, outcome: &Outcome) {
+    use std::io::Write;
     if outcome.spelled_out.is_empty() {
         return;
     }
@@ -769,7 +774,7 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
         .truncate(false)
         .open(&lock_path)
         .and_then(|file| {
-            file.lock_exclusive()?;
+            file.lock()?;
             Ok(file)
         }) {
         Ok(file) => file,
@@ -785,10 +790,10 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
     let log_path = dir.join(SPELLOUT_FILE);
 
     // Rotate if current log exceeds size limit
-    if let Ok(meta) = std::fs::metadata(&log_path) {
-        if meta.len() >= SPELLOUT_MAX_BYTES {
-            rotate_spellout_log(&dir);
-        }
+    if let Ok(meta) = std::fs::metadata(&log_path)
+        && meta.len() >= SPELLOUT_MAX_BYTES
+    {
+        rotate_spellout_log(&dir);
     }
 
     let entry = serde_json::json!({
@@ -797,8 +802,6 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
         "spelled_out": outcome.spelled_out,
         "phonemes": outcome.phonemes,
     });
-
-    use std::io::Write;
 
     match std::fs::OpenOptions::new()
         .create(true)
@@ -810,7 +813,10 @@ fn log_spelled_out(original_text: &str, outcome: &Outcome) {
             let _ = writeln!(fh, "{line}");
         }
         Err(e) => {
-            log(&format!("spellout: cannot write to {:?}: {e}", log_path));
+            log(&format!(
+                "spellout: cannot write to {}: {e}",
+                log_path.display()
+            ));
         }
     }
 }
@@ -846,8 +852,8 @@ fn rotate_spellout_log(dir: &std::path::Path) {
     if let Ok(mut src) = fs::File::open(&stem) {
         let gz_path = stem.with_extension("jsonl.1.gz");
         if let Ok(dst) = fs::File::create(&gz_path) {
-            use flate2::write::GzEncoder;
             use flate2::Compression;
+            use flate2::write::GzEncoder;
             let mut encoder = GzEncoder::new(dst, Compression::default());
             let mut buf = Vec::new();
             if src.read_to_end(&mut buf).is_ok() {
@@ -907,10 +913,10 @@ fn spellcheck_test(text: &str, use_llm: bool) {
     if use_llm {
         match spellcheck.correct_with_llm(text) {
             Ok(result) => {
-                if result != text {
-                    println!("llm:    {result}");
-                } else {
+                if result == text {
                     println!("llm:    (no changes)");
+                } else {
+                    println!("llm:    {result}");
                 }
             }
             Err(e) => {
@@ -922,15 +928,19 @@ fn spellcheck_test(text: &str, use_llm: bool) {
 
 /// Run the full proof pipeline: chatspeak → sentence → spellcheck → grammar → LLM.
 ///
-/// Uses the pluggable [`ProofingStage`] pipeline so each stage can be
+/// Uses the pluggable [`crustytts_core::ProofingStage`] pipeline so each stage can be
 /// enabled, disabled, or reordered independently.
 fn proof_test(text: &str) {
     use crustytts_chatspeak::ChatSpeakNormalizer;
     use crustytts_codespell::CodespellDict;
     use crustytts_core::ProofingStage;
     use crustytts_sentence::SentenceNormalizer;
-    use crustytts_spellcheck::{GrammarChecker, HarperChecker, OllamaProvider, SpellChecker};
+    #[cfg(feature = "harper")]
+    use crustytts_spellcheck::{GrammarChecker, HarperChecker};
+    use crustytts_spellcheck::{OllamaProvider, SpellChecker};
     use std::sync::OnceLock;
+
+    static ENGINE: OnceLock<SpellChecker> = OnceLock::new();
 
     println!("input:  {text}");
 
@@ -959,7 +969,6 @@ fn proof_test(text: &str) {
     }
 
     // ── Stage 4: Spellcheck + grammar + LLM final decision ──
-    static ENGINE: OnceLock<SpellChecker> = OnceLock::new();
     let checker = ENGINE.get_or_init(|| {
         SpellChecker::new()
             .allow("kubernetes")
@@ -990,7 +999,9 @@ fn proof_test(text: &str) {
     }
 
     // Grammar checker (diagnostic only)
+    #[cfg(feature = "harper")]
     let harper = HarperChecker::new();
+    #[cfg(feature = "harper")]
     match harper.correct(&after_codespell) {
         Ok(ref corrected) if corrected != &after_codespell => {
             println!("--- grammar: harper ---");
@@ -998,6 +1009,8 @@ fn proof_test(text: &str) {
         }
         _ => println!("--- grammar: harper (no changes) ---"),
     }
+    #[cfg(not(feature = "harper"))]
+    println!("--- grammar: unavailable (build with the harper feature) ---");
 
     // Apply high-confidence spellcheck fixes (dictionary-only, no LLM).
     // The LLM stage is available via correct_full() for when a reliable model
@@ -1025,12 +1038,10 @@ fn proof_test(text: &str) {
 
 // ── CherryPi context (from stdin_context in hooks) ─────────────────────────────
 
-/// JSON payload CherryPi pipes to stdin when a hook has `stdin_context: true`.
+/// JSON payload `CherryPi` pipes to stdin when a hook has `stdin_context: true`.
 #[derive(Deserialize)]
 struct CherryPiContext {
     workspace: Option<CherryPiWorkspace>,
-    #[allow(dead_code)]
-    session_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1038,7 +1049,7 @@ struct CherryPiWorkspace {
     current_dir: Option<String>,
 }
 
-/// Locate the CherryPi chat log by platform convention.
+/// Locate the `CherryPi` chat log by platform convention.
 fn cherrypi_log_path() -> Option<String> {
     // Check XDG_DATA_HOME first
     if let Ok(data_home) = env::var("XDG_DATA_HOME") {
@@ -1063,14 +1074,11 @@ fn cherrypi_log_path() -> Option<String> {
     None
 }
 
-/// Handle a CherryPi hook invocation: read unified log, filter by workspace, speak.
+/// Handle a `CherryPi` hook invocation: read unified log, filter by workspace, speak.
 fn handle_cherrypi_hook(current_dir: &str) {
-    let log_path = match cherrypi_log_path() {
-        Some(p) => p,
-        None => {
-            log("cherrypi: cannot locate chat.jsonl — skipping");
-            return;
-        }
+    let Some(log_path) = cherrypi_log_path() else {
+        log("cherrypi: cannot locate chat.jsonl — skipping");
+        return;
     };
 
     let mut entries = load_jsonl(&log_path);
@@ -1182,13 +1190,12 @@ fn merge_codex_hook(root: &mut serde_json::Value) -> anyhow::Result<usize> {
     let mut changes = 0;
 
     for entry in entries.iter_mut() {
-        let hook_list = match entry
+        let Some(hook_list) = entry
             .as_object_mut()
             .and_then(|entry| entry.get_mut("hooks"))
             .and_then(serde_json::Value::as_array_mut)
-        {
-            Some(hooks) => hooks,
-            None => continue,
+        else {
+            continue;
         };
 
         for hook in hook_list.iter_mut() {
@@ -1319,26 +1326,23 @@ fn setup_hook() -> anyhow::Result<()> {
     let mut updated = 0;
 
     for entry in entries.iter_mut() {
-        let hook_list = match entry
+        let Some(hook_list) = entry
             .as_object_mut()
             .and_then(|e| e.get_mut("hooks"))
             .and_then(|h| h.as_array_mut())
-        {
-            Some(h) => h,
-            None => continue,
+        else {
+            continue;
         };
 
         for hook in hook_list.iter_mut() {
-            let obj = match hook.as_object_mut() {
-                Some(o) => o,
-                None => continue,
+            let Some(obj) = hook.as_object_mut() else {
+                continue;
             };
             if obj.get("type").and_then(|v| v.as_str()) != Some("command") {
                 continue;
             }
-            let cmd = match obj.get("command").and_then(|v| v.as_str()) {
-                Some(c) => c,
-                None => continue,
+            let Some(cmd) = obj.get("command").and_then(|v| v.as_str()) else {
+                continue;
             };
             if !(cmd.contains("crustytts") || cmd.contains("claude-stop-tts")) {
                 continue;
@@ -1373,6 +1377,10 @@ fn setup_hook() -> anyhow::Result<()> {
 
 // ── entry point ─────────────────────────────────────────────────────────────────
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the command dispatcher keeps hook modes in priority order"
+)]
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = env::args().collect();
 
@@ -1502,41 +1510,40 @@ fn main() -> anyhow::Result<()> {
         }
 
         // Claude Code protocol: stdin has {"transcript_path": "..."}.
-        if let Some(ref transcript_path) = payload.transcript_path {
-            if !transcript_path.is_empty() {
-                // Skip background/observer sessions (claude-mem, subagent summarizers)
-                if transcript_path.contains("observer-session") {
-                    println!("{{\"continue\": true, \"suppressOutput\": true}}");
-                    return Ok(());
-                }
-
-                // Spawn detached child for heavy work
-                let exe = env::current_exe().context("cannot determine own executable path")?;
-                let _child = Command::new(exe)
-                    .arg("--background")
-                    .arg(transcript_path)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .context("failed to spawn background child")?;
-
-                // Signal Claude Code and exit (non-blocking)
+        if let Some(ref transcript_path) = payload.transcript_path
+            && !transcript_path.is_empty()
+        {
+            // Skip background/observer sessions (claude-mem, subagent summarizers)
+            if transcript_path.contains("observer-session") {
                 println!("{{\"continue\": true, \"suppressOutput\": true}}");
                 return Ok(());
             }
+
+            // Spawn detached child for heavy work
+            let exe = env::current_exe().context("cannot determine own executable path")?;
+            let _child = Command::new(exe)
+                .arg("--background")
+                .arg(transcript_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("failed to spawn background child")?;
+
+            // Signal Claude Code and exit (non-blocking)
+            println!("{{\"continue\": true, \"suppressOutput\": true}}");
+            return Ok(());
         }
     }
 
     // Try CherryPi stdin_context protocol: stdin has {"workspace": {"current_dir": "..."}}
-    if let Ok(ctx) = serde_json::from_str::<CherryPiContext>(raw) {
-        if let Some(ref current_dir) = ctx.workspace.as_ref().and_then(|w| w.current_dir.as_ref()) {
-            if !current_dir.is_empty() {
-                log(&format!("cherrypi hook: workspace={current_dir}"));
-                handle_cherrypi_hook(current_dir);
-                return Ok(());
-            }
-        }
+    if let Ok(ctx) = serde_json::from_str::<CherryPiContext>(raw)
+        && let Some(current_dir) = ctx.workspace.as_ref().and_then(|w| w.current_dir.as_ref())
+        && !current_dir.is_empty()
+    {
+        log(&format!("cherrypi hook: workspace={current_dir}"));
+        handle_cherrypi_hook(current_dir);
+        return Ok(());
     }
 
     // Neither protocol matched — silently exit (flag day for old hooks without stdin_context)
@@ -1549,7 +1556,7 @@ mod tests {
     use super::*;
 
     fn argv(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
+        items.iter().map(std::string::ToString::to_string).collect()
     }
 
     struct TestDir(PathBuf);
@@ -1566,7 +1573,7 @@ mod tests {
                 ));
                 match std::fs::create_dir(&path) {
                     Ok(()) => return Self(path),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                     Err(e) => panic!("cannot create test directory: {e}"),
                 }
             }
@@ -1649,9 +1656,10 @@ mod tests {
         let err =
             parse_say_args(&argv(&["--output", missing.to_str().unwrap(), "hi"])).unwrap_err();
         assert!(err.to_string().contains("output directory"));
-        assert!(err
-            .to_string()
-            .contains(&dir.0.join("absent").display().to_string()));
+        assert!(
+            err.to_string()
+                .contains(&dir.0.join("absent").display().to_string())
+        );
     }
 
     #[test]
@@ -1670,41 +1678,66 @@ mod tests {
         let wav = dir.0.join("clip.wav");
         let ogg = dir.0.join("clip.ogg");
         // Silently ignored before this check; now an error.
-        assert!(parse_say_args(&argv(&[
-            "--output",
-            wav.to_str().unwrap(),
-            "--ogg-bitrate",
-            "48",
-            "hi"
-        ]))
-        .is_err());
+        assert!(
+            parse_say_args(&argv(&[
+                "--output",
+                wav.to_str().unwrap(),
+                "--ogg-bitrate",
+                "48",
+                "hi"
+            ]))
+            .is_err()
+        );
         // Needs a file at all.
         assert!(parse_say_args(&argv(&["--ogg-bitrate", "48", "hi"])).is_err());
         // Range is checked up front too.
-        assert!(parse_say_args(&argv(&[
-            "--output",
-            ogg.to_str().unwrap(),
-            "--ogg-bitrate",
-            "1",
-            "hi"
-        ]))
-        .is_err());
-        assert!(parse_say_args(&argv(&[
-            "--output",
-            ogg.to_str().unwrap(),
-            "--ogg-bitrate",
-            "511",
-            "hi"
-        ]))
-        .is_err());
-        assert!(parse_say_args(&argv(&[
-            "--output",
-            ogg.to_str().unwrap(),
-            "--ogg-bitrate",
-            "510",
-            "hi"
-        ]))
-        .is_ok());
+        assert!(
+            parse_say_args(&argv(&[
+                "--output",
+                ogg.to_str().unwrap(),
+                "--ogg-bitrate",
+                "1",
+                "hi"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_say_args(&argv(&[
+                "--output",
+                ogg.to_str().unwrap(),
+                "--ogg-bitrate",
+                "511",
+                "hi"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_say_args(&argv(&[
+                "--output",
+                ogg.to_str().unwrap(),
+                "--ogg-bitrate",
+                "510",
+                "hi"
+            ]))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a local Kokoro model and voice embedding"]
+    fn synthesizes_audio_with_real_kokoro_model() {
+        use crustytts_core::{Synthesizer, Tokenizer};
+        let model = std::env::var("CRUSTYTTS_ONNX_MODEL").expect("set CRUSTYTTS_ONNX_MODEL");
+        let voice_path = std::env::var("CRUSTYTTS_VOICE").expect("set CRUSTYTTS_VOICE");
+        let phonemes = crustytts_phonemize::phonemize("Hello world.");
+        let tokens = crustytts_tokenizer::KokoroTokenizer.encode(&phonemes.phonemes);
+        let voice = crustytts_voice::load_voice(voice_path).expect("load voice");
+        let synthesizer = crustytts_kokoro::KokoroOnnx::load(model).expect("load Kokoro model");
+        let audio = synthesizer
+            .synthesize(&tokens, &voice)
+            .expect("synthesize audio");
+        assert_ne!(audio.samples, [] as [f32; 0]);
+        assert!(audio.samples.iter().all(|sample| sample.is_finite()));
     }
 
     #[test]

@@ -42,10 +42,13 @@ pub enum FileFormat {
 
 impl FileFormat {
     /// Infer the format from `path`'s extension, case-insensitively.
+    ///
+    /// # Errors
+    /// Returns an error when the extension is not supported.
     pub fn from_path(path: &Path) -> Result<Self, Error> {
         let ext = path
             .extension()
-            .and_then(|e| e.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .map(str::to_ascii_lowercase);
         match ext.as_deref() {
             Some("wav") => Ok(FileFormat::Wav),
@@ -74,6 +77,9 @@ impl Default for EncodeOptions {
 }
 
 /// Encode `audio` in the format implied by `path`'s extension and write it there.
+///
+/// # Errors
+/// Returns an error if the format, encoding, or file write fails.
 pub fn write_file(audio: &Audio, path: &Path, opts: EncodeOptions) -> Result<(), Error> {
     let bytes = match FileFormat::from_path(path)? {
         FileFormat::Wav => encode_wav(audio)?,
@@ -133,7 +139,7 @@ fn write_atomic(
         }
         match options.open(&temp) {
             Ok(file) => break (temp, file),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
     };
@@ -163,6 +169,9 @@ fn write_atomic(
 /// Encode as a canonical 44-byte-header WAV: mono, 16-bit signed PCM.
 ///
 /// Samples outside [-1, 1] are clipped.
+///
+/// # Errors
+/// Returns an error for an invalid sample rate or an oversized audio buffer.
 pub fn encode_wav(audio: &Audio) -> Result<Vec<u8>, Error> {
     check_rate(audio.sample_rate)?;
 
@@ -203,6 +212,9 @@ fn wav_lengths(samples: usize) -> Result<(u32, u32, usize), Error> {
 /// Check that Ogg Opus can encode `sample_rate` audio at `bitrate_kbps`.
 ///
 /// Callers can run this before synthesis, so bad settings fail before a model loads.
+///
+/// # Errors
+/// Returns an error if the sample rate or bitrate is unsupported.
 pub fn check_ogg_settings(sample_rate: u32, bitrate_kbps: u32) -> Result<(), Error> {
     if !OPUS_RATES.contains(&sample_rate) {
         return Err(Error::Audio(format!(
@@ -223,6 +235,9 @@ pub fn check_ogg_settings(sample_rate: u32, bitrate_kbps: u32) -> Result<(), Err
 ///
 /// The input rate must be one libopus accepts (8, 12, 16, 24 or 48 kHz).
 /// Silent input still yields one valid frame, so the stream always ends properly.
+///
+/// # Errors
+/// Returns an error if settings are invalid or encoding fails.
 pub fn encode_ogg_opus(audio: &Audio, bitrate_kbps: u32) -> Result<Vec<u8>, Error> {
     let rate = audio.sample_rate;
     check_ogg_settings(rate, bitrate_kbps)?;
@@ -230,12 +245,16 @@ pub fn encode_ogg_opus(audio: &Audio, bitrate_kbps: u32) -> Result<Vec<u8>, Erro
     let mut encoder = opus::Encoder::new(rate, opus::Channels::Mono, opus::Application::Audio)
         .map_err(opus_err)?;
     encoder
-        .set_bitrate(opus::Bitrate::Bits(bitrate_kbps as i32 * 1000))
+        .set_bitrate(opus::Bitrate::Bits(
+            i32::try_from(bitrate_kbps).map_err(|_| Error::Audio("invalid bitrate".into()))? * 1000,
+        ))
         .map_err(opus_err)?;
 
     // Encoder look-ahead is in input samples. The Ogg header wants 48 kHz units.
-    let lookahead = encoder.get_lookahead().map_err(opus_err)?.max(0) as usize;
-    let pre_skip = (lookahead as u64 * OPUS_GRANULE_RATE / rate as u64) as u16;
+    let lookahead = usize::try_from(encoder.get_lookahead().map_err(opus_err)?.max(0))
+        .map_err(|_| Error::Audio("invalid Opus lookahead".into()))?;
+    let pre_skip = u16::try_from(lookahead as u64 * OPUS_GRANULE_RATE / u64::from(rate))
+        .map_err(|_| Error::Audio("Opus lookahead is too large".into()))?;
 
     let frame_len = (rate * FRAME_MS / 1000) as usize;
     let total = audio.samples.len();
@@ -244,7 +263,7 @@ pub fn encode_ogg_opus(audio: &Audio, bitrate_kbps: u32) -> Result<Vec<u8>, Erro
     // or empty input still has audio packets.
     let frames = (total + lookahead).div_ceil(frame_len).max(1);
     // Final granule: pre-skip plus the real length. Decoders trim the padding.
-    let final_granule = pre_skip as u64 + total as u64 * OPUS_GRANULE_RATE / rate as u64;
+    let final_granule = u64::from(pre_skip) + total as u64 * OPUS_GRANULE_RATE / u64::from(rate);
 
     let serial = stream_serial();
     let mut out = Vec::new();
@@ -278,7 +297,7 @@ pub fn encode_ogg_opus(audio: &Audio, bitrate_kbps: u32) -> Result<Vec<u8>, Erro
             let (granule, info) = if i + 1 == frames {
                 (final_granule, ogg::PacketWriteEndInfo::EndStream)
             } else {
-                let decoded = ((i + 1) * frame_len) as u64 * OPUS_GRANULE_RATE / rate as u64;
+                let decoded = ((i + 1) * frame_len) as u64 * OPUS_GRANULE_RATE / u64::from(rate);
                 (
                     decoded.min(final_granule),
                     ogg::PacketWriteEndInfo::NormalPacket,
@@ -299,6 +318,10 @@ fn check_rate(rate: u32) -> Result<(), Error> {
 }
 
 /// Clip to [-1, 1] and scale to signed 16-bit.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "samples are clamped to the i16 range"
+)]
 fn f32_to_i16(s: f32) -> i16 {
     (s.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
@@ -321,7 +344,9 @@ fn opus_tags() -> Vec<u8> {
     let vendor = concat!("crustytts ", env!("CARGO_PKG_VERSION"));
     let mut t = Vec::new();
     t.extend_from_slice(b"OpusTags");
-    t.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    t.extend_from_slice(
+        &(u32::try_from(vendor.len()).expect("vendor string fits in u32")).to_le_bytes(),
+    );
     t.extend_from_slice(vendor.as_bytes());
     t.extend_from_slice(&0u32.to_le_bytes());
     t
@@ -331,19 +356,32 @@ fn opus_tags() -> Vec<u8> {
 fn stream_serial() -> u32 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(1)
+        .map_or(1, |d| d.subsec_nanos())
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "map_err passes errors by value"
+)]
 fn opus_err(e: opus::Error) -> Error {
     Error::Audio(format!("Opus encoder: {e}"))
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "map_err passes errors by value"
+)]
 fn io_err(e: io::Error) -> Error {
     Error::Audio(format!("Ogg writer: {e}"))
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test signals use small, positive sample counts"
+)]
 mod tests {
     use super::*;
     use std::io::Cursor;
@@ -423,12 +461,12 @@ mod tests {
         assert_eq!(&tags.data[0..8], b"OpusTags");
 
         let mut decoder = opus::Decoder::new(rate, opus::Channels::Mono).unwrap();
-        let mut decoded = Vec::new();
+        let mut decoded_samples = Vec::new();
         let mut buf = vec![0f32; 5760];
         let mut last = None;
         while let Some(packet) = reader.read_packet().unwrap() {
             let n = decoder.decode_float(&packet.data, &mut buf, false).unwrap();
-            decoded.extend_from_slice(&buf[..n]);
+            decoded_samples.extend_from_slice(&buf[..n]);
             last = Some((packet.last_in_stream(), packet.absgp_page()));
         }
 
@@ -439,7 +477,7 @@ mod tests {
 
         // Decoding the audio after pre-skip should give back the tone's level.
         let start = pre_skip * rate as usize / 48_000;
-        let body = &decoded[start..start + audio.samples.len()];
+        let body = &decoded_samples[start..start + audio.samples.len()];
         let expected = 0.5 / 2f32.sqrt();
         let got = rms(body);
         assert!(
@@ -495,7 +533,7 @@ mod tests {
             let n = decoder.decode_float(&packet.data, &mut buf, false).unwrap();
             samples.extend_from_slice(&buf[..n]);
             seen.push(Seen {
-                decoded_48k: samples.len() as u64 * 48_000 / rate as u64,
+                decoded_48k: samples.len() as u64 * 48_000 / u64::from(rate),
                 granule: packet.absgp_page(),
                 last_in_page: packet.last_in_page(),
                 last_in_stream: packet.last_in_stream(),
@@ -512,7 +550,7 @@ mod tests {
         let last = seen.last().expect("at least one audio packet");
         assert!(last.last_in_stream, "stream must end with end-of-stream");
         let n = audio.samples.len() as u64;
-        assert_eq!(last.granule, pre_skip as u64 + n * 48_000 / rate as u64);
+        assert_eq!(last.granule, pre_skip as u64 + n * 48_000 / u64::from(rate));
 
         let start = pre_skip * rate as usize / 48_000;
         let body = &decoded[start..start + audio.samples.len()];
@@ -548,14 +586,16 @@ mod tests {
                 );
             }
             for page in pages.iter().filter(|p| !p.last_in_stream) {
-                assert_eq!(page.granule, page.decoded_48k,
-                    "{rate} Hz: intermediate page granule must count decoded samples without adding pre-skip");
+                assert_eq!(
+                    page.granule, page.decoded_48k,
+                    "{rate} Hz: intermediate page granule must count decoded samples without adding pre-skip"
+                );
             }
             let last = pages.last().unwrap();
             assert!(last.last_in_stream);
             assert_eq!(
                 last.granule,
-                pre_skip as u64 + audio.samples.len() as u64 * 48_000 / rate as u64
+                pre_skip as u64 + audio.samples.len() as u64 * 48_000 / u64::from(rate)
             );
         }
     }
@@ -573,7 +613,7 @@ mod tests {
                 ));
                 match std::fs::create_dir(&path) {
                     Ok(()) => return Self(path),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                     Err(e) => panic!("cannot create test directory: {e}"),
                 }
             }
@@ -667,36 +707,44 @@ mod tests {
         std::fs::write(&target, b"old").unwrap();
         symlink("target.wav", &link).unwrap();
         write_atomic(&link, |file| file.write_all(b"new")).unwrap();
-        assert!(std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
     }
 
     #[cfg(unix)]
     #[test]
     fn symlink_to_fifo_is_rejected_without_changes() {
-        use std::os::unix::fs::{symlink, FileTypeExt};
+        use std::os::unix::fs::{FileTypeExt, symlink};
         let dir = TestDir::new();
         let fifo = dir.0.join("fifo");
         let link = dir.0.join("clip.wav");
-        assert!(std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success());
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
         symlink("fifo", &link).unwrap();
         assert!(write_file(&tone(24_000, 0.1, 0.5), &link, EncodeOptions::default()).is_err());
-        assert!(std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("fifo"));
-        assert!(std::fs::symlink_metadata(&fifo)
-            .unwrap()
-            .file_type()
-            .is_fifo());
+        assert!(
+            std::fs::symlink_metadata(&fifo)
+                .unwrap()
+                .file_type()
+                .is_fifo()
+        );
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
     }
 
@@ -721,7 +769,7 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"existing");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
     }
 
     #[test]

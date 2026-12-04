@@ -27,7 +27,42 @@ install: build
 
 # Build only
 build:
-    cargo build --release
+    cargo build --locked --release
+
+# Run the same formatting and workspace test checks used by CI.
+ci: fmt lint test doc
+
+fmt:
+    cargo fmt --all -- --check
+    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+test:
+    cargo test --locked --test proof_process
+    cargo test --locked --no-default-features --test proof_process
+    cargo nextest run --workspace --exclude crustytts-harper --all-features --locked
+    cargo test -p crustytts-harper --all-features --locked --tests
+    cargo test --workspace --doc --all-features --locked
+
+test-workspace:
+    cargo test --workspace --all-features --locked
+
+lint:
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+
+audit:
+    python3 .github/scripts/zip_exception.py audit
+
+deny:
+    cargo deny check
+
+vet:
+    cargo vet --locked
+
+semver:
+    CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo semver-checks --workspace --exclude crustytts-harper --all-features --baseline-rev origin/main
 
 # Validate the Open Plugins manifest and plugin structure
 check-plugin:

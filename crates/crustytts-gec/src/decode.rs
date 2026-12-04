@@ -20,7 +20,9 @@ fn check_io(
         || !expected.iter().all(|name| inputs.contains(name))
         || !outputs.contains(&output)
     {
-        return Err(GecError::ModelLoad(format!("inputs found {inputs:?}, expected {expected:?}; outputs found {outputs:?}, required {output}")));
+        return Err(GecError::ModelLoad(format!(
+            "inputs found {inputs:?}, expected {expected:?}; outputs found {outputs:?}, required {output}"
+        )));
     }
     Ok(())
 }
@@ -145,20 +147,24 @@ mod tests {
     }
     #[test]
     fn decoder_io_accepts_pinned_exports() {
-        assert!(check_decoder_io(
-            &DECODER_INPUTS,
-            &["logits", "present.0.decoder.key", "present.0.encoder.key"]
-        )
-        .is_ok());
-        assert!(check_decoder_io(
-            &[
-                "input_ids",
-                "encoder_hidden_states",
-                "encoder_attention_mask"
-            ],
-            &["logits"]
-        )
-        .is_ok());
+        assert!(
+            check_decoder_io(
+                &DECODER_INPUTS,
+                &["logits", "present.0.decoder.key", "present.0.encoder.key"]
+            )
+            .is_ok()
+        );
+        assert!(
+            check_decoder_io(
+                &[
+                    "input_ids",
+                    "encoder_hidden_states",
+                    "encoder_attention_mask"
+                ],
+                &["logits"]
+            )
+            .is_ok()
+        );
     }
     #[test]
     fn decoder_io_rejects_cache_inputs() {
@@ -192,7 +198,7 @@ mod tests {
     }
     #[test]
     fn last_row_picks_last_position() {
-        let v: Vec<f32> = (0..12).map(|n| n as f32).collect();
+        let v: Vec<f32> = (0_u8..12).map(f32::from).collect();
         assert_eq!(last_row(&[1, 3, 4], &v, 3).unwrap(), &[8., 9., 10., 11.]);
     }
     #[test]
@@ -276,7 +282,10 @@ mod tests {
     }
     #[test]
     fn greedy_immediate_eos() {
-        assert!(greedy_decode(0, 1, 5, |_| Ok(row(1))).unwrap().is_empty());
+        assert_eq!(
+            greedy_decode(0, 1, 5, |_| Ok(row(1))).unwrap(),
+            [] as [i64; 0]
+        );
     }
     #[test]
     fn greedy_propagates_step_error() {
@@ -303,12 +312,14 @@ mod tests {
     }
     #[test]
     fn greedy_uses_given_ids() {
-        assert!(greedy_decode(9, 3, 5, |p| {
-            assert_eq!(p, &[9]);
-            Ok(row(3))
-        })
-        .unwrap()
-        .is_empty());
+        assert_eq!(
+            greedy_decode(9, 3, 5, |p| {
+                assert_eq!(p, &[9]);
+                Ok(row(3))
+            })
+            .unwrap(),
+            [] as [i64; 0]
+        );
     }
     #[test]
     fn proof_error_returns_original_and_counts() {

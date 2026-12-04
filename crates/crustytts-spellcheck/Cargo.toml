@@ -2,6 +2,7 @@
 name = "crustytts-spellcheck"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Multi-strategy English spell checking: dictionary + edit-distance + LLM, with optional symspell, spellbook (Hunspell), nlprule, and harper-core backends."
@@ -38,3 +39,6 @@ symspell = { workspace = true, optional = true }
 spellbook = { workspace = true, optional = true }
 nlprule = { workspace = true, optional = true }
 harper-core = { workspace = true, optional = true }
+
+[lints]
+workspace = true

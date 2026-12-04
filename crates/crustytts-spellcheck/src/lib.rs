@@ -15,15 +15,14 @@
 //!    already have; enable `ollama` for the bundled `OllamaProvider`.
 //! 4. **Grammar checking** — after spell correction, an optional
 //!    [`GrammarChecker`] applies rule-based grammar fixes. Enable `nlprule`
-//!    (LanguageTool rules) or `harper` (Harper grammar engine).
+//!    (`LanguageTool` rules) or `harper` (Harper grammar engine).
 //!
 //! # Features
 //!
-//! - `full` (default) — enables `symspell`, `spellbook`, `nlprule`, `harper`,
-//!   `ollama`
+//! - `full` (default) — enables `symspell`, `spellbook`, `nlprule`, `harper`, and `ollama`
 //! - `symspell` — frequency-weighted symmetric-delete spelling
 //! - `spellbook` — Hunspell-compatible dictionary with affix rules
-//! - `nlprule` — rule-based grammar checking via LanguageTool
+//! - `nlprule` — rule-based grammar checking via `LanguageTool`
 //! - `harper` — modern grammar + spelling engine from Automattic
 //! - `ollama` — `OllamaProvider`, an [`LlmProvider`] backed by a local Ollama
 //!   server. The only feature that pulls in an HTTP client (`reqwest`, and with
@@ -58,12 +57,18 @@ pub trait Dictionary: Send + Sync {
 /// An LLM provider for context-aware spell checking.
 pub trait LlmProvider: Send + Sync {
     /// Review ambiguous `words` in the context of `text`.
+    ///
+    /// # Errors
+    /// Returns an error if the provider cannot review the words.
     fn review_words(&self, text: &str, words: &[&str]) -> Result<Vec<Option<String>>, String>;
 
     /// Review all proposed changes and decide which to apply.
     ///
     /// Returns a `Vec<bool>` parallel to `proposals`: `true` = accept, `false` = reject.
     /// The default implementation accepts everything — override for LLM-based decision.
+    ///
+    /// # Errors
+    /// Returns an error if the provider cannot review the proposals.
     fn review_proposals(&self, _text: &str, proposals: &[Proposal]) -> Result<Vec<bool>, String> {
         Ok(vec![true; proposals.len()])
     }
@@ -98,6 +103,10 @@ pub enum ProposalSource {
 /// internals. Pass your checker to [`SpellChecker::correct_full`] rather
 /// than storing it in the checker.
 pub trait GrammarChecker {
+    /// Correct the supplied text.
+    ///
+    /// # Errors
+    /// Returns an error when the grammar checker cannot process the text.
     fn correct(&self, text: &str) -> Result<String, String>;
 }
 
@@ -108,6 +117,7 @@ pub struct EmbeddedDictionary {
 }
 
 impl EmbeddedDictionary {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             words: embedded_words(),
@@ -149,6 +159,10 @@ pub struct SymSpellDict {
 
 #[cfg(feature = "symspell")]
 impl SymSpellDict {
+    /// Load a frequency dictionary from disk.
+    ///
+    /// # Errors
+    /// Returns an error if the dictionary cannot be loaded.
     pub fn load(path: &str) -> Result<Self, String> {
         let mut engine = symspell::SymSpell::default();
         if !engine.load_dictionary(path, 0, 1, " ") {
@@ -157,6 +171,7 @@ impl SymSpellDict {
         Ok(Self { engine })
     }
 
+    #[must_use]
     pub fn suggest(&self, word: &str) -> Vec<String> {
         self.engine
             .lookup(word, symspell::Verbosity::Closest, 2)
@@ -185,12 +200,17 @@ pub struct SpellbookDict {
 
 #[cfg(feature = "spellbook")]
 impl SpellbookDict {
+    /// Construct a dictionary from Hunspell affix and dictionary data.
+    ///
+    /// # Errors
+    /// Returns an error if the dictionary data is invalid.
     pub fn new(aff: &str, dic: &str) -> Result<Self, String> {
         let dict = spellbook::Dictionary::new(aff, dic)
             .map_err(|e| format!("spellbook load error: {e}"))?;
         Ok(Self { dict })
     }
 
+    #[must_use]
     pub fn suggest(&self, word: &str) -> Vec<String> {
         let mut suggestions = Vec::new();
         self.dict.suggest(word, &mut suggestions);
@@ -215,6 +235,10 @@ pub struct NlpRuleChecker {
 
 #[cfg(feature = "nlprule")]
 impl NlpRuleChecker {
+    /// Load a tokenizer and grammar rules from disk.
+    ///
+    /// # Errors
+    /// Returns an error if either file cannot be loaded.
     pub fn load(tokenizer_path: &str, rules_path: &str) -> Result<Self, String> {
         let tokenizer = nlprule::Tokenizer::new(tokenizer_path)
             .map_err(|e| format!("nlprule tokenizer: {e}"))?;
@@ -241,10 +265,11 @@ pub struct HarperChecker {
 
 #[cfg(feature = "harper")]
 impl HarperChecker {
+    #[must_use]
     pub fn new() -> Self {
+        use harper_core::Dialect;
         use harper_core::linting::LintGroup;
         use harper_core::spell::FstDictionary;
-        use harper_core::Dialect;
 
         let dict = FstDictionary::curated();
         let linter = LintGroup::new_curated(dict, Dialect::American);
@@ -267,8 +292,8 @@ impl Default for HarperChecker {
 #[cfg(feature = "harper")]
 impl GrammarChecker for HarperChecker {
     fn correct(&self, text: &str) -> Result<String, String> {
-        use harper_core::linting::Linter;
         use harper_core::Document;
+        use harper_core::linting::Linter;
 
         let document = Document::new_curated(text, &self.parser);
         let lints = self
@@ -329,11 +354,13 @@ impl OllamaProvider {
         }
     }
 
+    #[must_use]
     pub fn with_endpoint(mut self, url: impl Into<String>) -> Self {
         self.endpoint = url.into();
         self
     }
 
+    #[must_use]
     pub fn with_timeout(mut self, secs: u64) -> Self {
         self.timeout_secs = secs;
         self
@@ -343,6 +370,10 @@ impl OllamaProvider {
 #[cfg(feature = "ollama")]
 impl LlmProvider for OllamaProvider {
     fn review_words(&self, text: &str, words: &[&str]) -> Result<Vec<Option<String>>, String> {
+        #[derive(Deserialize)]
+        struct OllamaResponse {
+            response: Option<String>,
+        }
         if words.is_empty() {
             return Ok(Vec::new());
         }
@@ -388,11 +419,6 @@ impl LlmProvider for OllamaProvider {
             .send()
             .map_err(|e| format!("Ollama request failed: {e}"))?;
 
-        #[derive(Deserialize)]
-        struct OllamaResponse {
-            response: Option<String>,
-        }
-
         let body: OllamaResponse = resp
             .json()
             .map_err(|e| format!("Ollama response parse failed: {e}"))?;
@@ -402,6 +428,10 @@ impl LlmProvider for OllamaProvider {
     }
 
     fn review_proposals(&self, text: &str, proposals: &[Proposal]) -> Result<Vec<bool>, String> {
+        #[derive(Deserialize)]
+        struct OllamaResponse {
+            response: Option<String>,
+        }
         if proposals.is_empty() {
             return Ok(Vec::new());
         }
@@ -460,11 +490,6 @@ impl LlmProvider for OllamaProvider {
             .send()
             .map_err(|e| format!("Ollama request failed: {e}"))?;
 
-        #[derive(Deserialize)]
-        struct OllamaResponse {
-            response: Option<String>,
-        }
-
         let body: OllamaResponse = resp
             .json()
             .map_err(|e| format!("Ollama response parse failed: {e}"))?;
@@ -504,6 +529,7 @@ impl Default for SpellChecker {
 }
 
 impl SpellChecker {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             dict: Box::new(EmbeddedDictionary::new()),
@@ -512,21 +538,25 @@ impl SpellChecker {
         }
     }
 
+    #[must_use]
     pub fn with_dictionary(mut self, dict: impl Dictionary + 'static) -> Self {
         self.dict = Box::new(dict);
         self
     }
 
+    #[must_use]
     pub fn with_llm(mut self, llm: impl LlmProvider + 'static) -> Self {
         self.llm = Some(Box::new(llm));
         self
     }
 
+    #[must_use]
     pub fn allow(mut self, word: impl Into<String>) -> Self {
         self.allowlist.insert(word.into().to_lowercase());
         self
     }
 
+    #[must_use]
     pub fn allow_all(mut self, words: impl IntoIterator<Item = impl Into<String>>) -> Self {
         for w in words {
             self.allowlist.insert(w.into().to_lowercase());
@@ -534,6 +564,7 @@ impl SpellChecker {
         self
     }
 
+    #[must_use]
     pub fn check(&self, text: &str) -> Vec<SpellIssue> {
         let mut issues = Vec::new();
 
@@ -544,8 +575,8 @@ impl SpellChecker {
             }
 
             let is_proper_noun = word.len() > 1
-                && word.chars().next().is_some_and(|c| c.is_uppercase())
-                && word.chars().skip(1).all(|c| c.is_lowercase());
+                && word.chars().next().is_some_and(char::is_uppercase)
+                && word.chars().skip(1).all(char::is_lowercase);
 
             let suggestion = if is_proper_noun {
                 None
@@ -568,11 +599,16 @@ impl SpellChecker {
         issues
     }
 
+    #[must_use]
     pub fn correct(&self, text: &str) -> String {
         let issues = self.check(text);
         apply_corrections(text, &issues)
     }
 
+    /// Correct text using the configured LLM for ambiguous words.
+    ///
+    /// # Errors
+    /// Returns an error if no provider is configured or its review fails.
     pub fn correct_with_llm(&self, text: &str) -> Result<String, String> {
         let llm = self
             .llm
@@ -614,7 +650,8 @@ impl SpellChecker {
     /// 4. The LLM decides which changes to accept or reject.
     /// 5. Applies only the LLM-approved changes.
     ///
-    /// Returns an error if an LLM provider is not configured.
+    /// # Errors
+    /// Returns an error if no LLM provider is configured or its review fails.
     pub fn correct_full(
         &self,
         text: &str,
@@ -648,13 +685,12 @@ impl SpellChecker {
         }
 
         // Step 2: run grammar checker and diff the result
-        if let Some(g) = grammar {
-            if let Ok(grammar_fixed) = g.correct(text) {
-                if grammar_fixed != text {
-                    let grammar_proposals = diff_proposals(text, &grammar_fixed);
-                    proposals.extend(grammar_proposals);
-                }
-            }
+        if let Some(g) = grammar
+            && let Ok(grammar_fixed) = g.correct(text)
+            && grammar_fixed != text
+        {
+            let grammar_proposals = diff_proposals(text, &grammar_fixed);
+            proposals.extend(grammar_proposals);
         }
 
         // Step 3: ask LLM to review ambiguous words (no suggestion from spellcheck)
@@ -895,10 +931,10 @@ fn parse_llm_spelling_response(json: &str, count: usize) -> Result<Vec<Option<St
         if s.index == 0 || s.index > count {
             continue;
         }
-        if s.action == "correct" {
-            if let Some(c) = s.correction {
-                result[s.index - 1] = Some(c);
-            }
+        if s.action == "correct"
+            && let Some(c) = s.correction
+        {
+            result[s.index - 1] = Some(c);
         }
     }
 
@@ -1053,13 +1089,13 @@ mod tests {
     fn allowlist_prevents_flagging() {
         let checker = SpellChecker::new().allow("kubernetes").allow("claude");
         let issues = checker.check("Claude deployed to kubernetes");
-        assert!(issues.is_empty());
+        assert_eq!(issues, [] as [SpellIssue; 0]);
     }
 
     #[test]
     fn handles_empty_text() {
         let checker = SpellChecker::new();
-        assert!(checker.check("").is_empty());
+        assert_eq!(checker.check(""), [] as [SpellIssue; 0]);
         assert_eq!(checker.correct(""), "");
     }
 
@@ -1119,7 +1155,7 @@ mod tests {
         }
         let checker = SpellChecker::new().with_dictionary(YesDict);
         let issues = checker.check("the quick brown fox");
-        assert!(issues.is_empty());
+        assert_eq!(issues, [] as [SpellIssue; 0]);
     }
 
     #[test]

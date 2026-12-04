@@ -12,6 +12,7 @@ use crustytts_core::Normalizer;
 /// assert_eq!(crustytts_normalize::normalize("at 3:30 PM"), "at 3 30 PM");
 /// assert_eq!(crustytts_normalize::normalize("Feb 2nd"), "February 2nd");
 /// ```
+#[must_use]
 pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let chars: Vec<char> = text.chars().collect();

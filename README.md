@@ -98,9 +98,11 @@ Try the pipeline stages directly:
 
 ```bash
 crustytts --spellcheck "Some text with typos"
-crustytts --proof "Text to proofread"      # spellcheck, grammar, then LLM
+crustytts --proof "Text to proofread"      # show preprocessing and spelling results
 crustytts --transcript chat.jsonl --cwd /path/to/project
 ```
+
+Default builds include Harper grammar suggestions in `--proof`. Build with `cargo build --release --no-default-features` to omit Harper. The `crustytts-spellcheck` library includes Harper through its default `full` feature and also exposes it as a standalone `harper` feature.
 
 Write speech to a file instead of playing it. The format comes from the extension (`.wav` or `.ogg`):
 
@@ -199,9 +201,23 @@ Issues and pull requests are welcome at
 Build with `cargo build --release` and run `cargo test --workspace` before
 you open a PR.
 
+## Code analysis
+
+CodeRabbit reviews use the repository's `.coderabbit.yaml`; enable the CodeRabbit GitHub app for this repository to receive reviews.
+
+The SonarQube Cloud workflow uses secretless authentication to analyze pushes to `main` and same-repository pull requests. Fork pull requests are skipped because they cannot request the required OIDC token. The repository must be bound to its SonarQube Cloud project, GitHub Actions must be selected as the analysis method, and an organization administrator must enable secretless analysis for GitHub Actions in SonarQube Cloud. The workflow defaults to the EU region.
+
+Run `just ci` for formatting, strict Clippy, all-feature workspace tests (requires `cargo-nextest`), and documentation. Run `just test-workspace` for the tests using Cargo's test runner, `just audit` for RustSec advisories, and `just deny` for the dependency policy (requires `cargo-audit` and `cargo-deny`). The security checks currently report outstanding dependency advisories and policy violations. CI and release builds use the committed lockfile. The minimum supported Rust version and development toolchain are 1.100.0; changes to this baseline should be verified in CI before updating it. Dependency resolution uses a seven-day publication-age delay.
+
+`just vet` checks dependency audits using `cargo-vet`; the initial audit backlog remains unresolved. Imported third-party audits are recorded in `supply-chain/imports.lock`; no blanket exemptions have been granted.
+
+`bessemer` checks the repository against rusty-dev's level 3 CLI profile. Its configuration checks do not replace the live security and test gates.
+
+Release automation is inactive until `RELEASE_APP_CLIENT_ID` is set. Before setting it, install a GitHub App with repository contents and pull request write access, store its private key as the `RELEASE_APP_PRIVATE_KEY` Actions secret, create the `release` environment, and register `.github/workflows/release-plz.yml` with that environment as a trusted publisher for every crate on crates.io. The app creates release pull requests and tags; tag pushes trigger the archive workflow. No long-lived crates.io token is used.
+
 ## 📄 License
 
-[MIT](LICENSE) © Kerry Hatcher
+Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
 ## 🙏 Acknowledgements
 

@@ -1,0 +1,12 @@
+Third-party Mozilla Public License 2.0 components
+
+The following components are distributed under the Mozilla Public License 2.0.
+The license text is included as MPL-2.0.txt in release archives.
+The source archives are the unmodified crate releases identified below.
+This list includes all MPL components in the locked all-features workspace graph.
+
+colored 3.1.1: https://crates.io/api/v1/crates/colored/3.1.1/download
+cssparser 0.38.0: https://crates.io/api/v1/crates/cssparser/0.38.0/download
+dtoa-short 0.3.5: https://crates.io/api/v1/crates/dtoa-short/0.3.5/download
+option-ext 0.2.0: https://crates.io/api/v1/crates/option-ext/0.2.0/download
+spellbook 0.4.2: https://crates.io/api/v1/crates/spellbook/0.4.2/download
