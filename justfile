@@ -52,7 +52,7 @@ doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
 
 audit:
-    cargo audit
+    python3 .github/scripts/zip_exception.py audit /tmp/crustytts-cargo-audit-raw.json
 
 deny:
     cargo deny check

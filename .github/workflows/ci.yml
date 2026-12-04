@@ -87,8 +87,15 @@ jobs:
       - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-audit@0.22.2,cargo-deny@0.20.2
-      - name: Audit vulnerabilities
-        run: cargo audit
+      - name: Audit vulnerabilities with documented ZIP exception
+        run: python3 .github/scripts/zip_exception.py audit cargo-audit-raw.json
+      - name: Retain unfiltered audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cargo-audit-raw
+          path: cargo-audit-raw.json
+          if-no-files-found: error
       - name: Check dependency policy
         if: always()
         run: cargo deny check
@@ -113,6 +120,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: 1.100.0
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.77.0
@@ -120,7 +130,17 @@ jobs:
           scan-ref: .
           scanners: vuln,secret
           skip-dirs: target
-          exit-code: '1'
+          format: json
+          output: trivy-raw.json
+          exit-code: '0'
+      - name: Evaluate scan with documented ZIP exception
+        run: python3 .github/scripts/zip_exception.py trivy trivy-raw.json
+      - name: Retain unfiltered Trivy report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-raw
+          path: trivy-raw.json
+          if-no-files-found: error
 
   vet:
     runs-on: ubuntu-latest
