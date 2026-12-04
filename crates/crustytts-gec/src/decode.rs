@@ -96,13 +96,14 @@ where
         let token = argmax(&row).ok_or_else(|| GecError::Inference("empty logits".into()))?;
         let token = i64::try_from(token).map_err(|e| GecError::Inference(e.to_string()))?;
         if token == eos {
-            break;
+            return Ok(out);
         }
         out.push(token);
         prefix.push(token);
     }
-    debug_assert!(out.len() <= max_new);
-    Ok(out)
+    Err(GecError::Inference(format!(
+        "decoder reached max_new ({max_new}) without EOS"
+    )))
 }
 pub(crate) fn proof_or_original(
     result: Result<String, GecError>,
@@ -261,19 +262,19 @@ mod tests {
     #[test]
     fn greedy_respects_max_new() {
         let mut calls = 0;
-        let out = greedy_decode(0, 1, 4, |_| {
+        let result = greedy_decode(0, 1, 4, |_| {
             calls += 1;
             Ok(row(5))
-        })
-        .unwrap();
-        assert_eq!(out.len(), 4);
+        });
+        assert!(matches!(result, Err(GecError::Inference(_))));
         assert_eq!(calls, 4);
     }
     #[test]
     fn greedy_max_zero() {
-        assert!(greedy_decode(0, 1, 0, |_| panic!("called"))
-            .unwrap()
-            .is_empty());
+        assert!(matches!(
+            greedy_decode(0, 1, 0, |_| panic!("called")),
+            Err(GecError::Inference(_))
+        ));
     }
     #[test]
     fn greedy_immediate_eos() {
@@ -319,6 +320,14 @@ mod tests {
             );
             assert_eq!(c.load(Ordering::Relaxed), n);
         }
+    }
+    #[test]
+    fn proof_truncated_decode_returns_original_and_counts() {
+        let errors = AtomicU64::new(0);
+        let result = greedy_decode(0, 1, 2, |_| Ok(row(5)))
+            .map(|tokens| format!("partial correction: {tokens:?}"));
+        assert_eq!(proof_or_original(result, "She go.", &errors), "She go.");
+        assert_eq!(errors.load(Ordering::Relaxed), 1);
     }
     #[test]
     fn proof_empty_success_returns_original_without_count() {
