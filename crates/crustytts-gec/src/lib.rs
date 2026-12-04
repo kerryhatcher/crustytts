@@ -151,13 +151,18 @@ mod onnx_impl {
         tokenizer: &Tokenizer,
         text: &str,
         max_len: usize,
-    ) -> Result<Vec<i64>, GecError> {
+    ) -> Result<(Vec<i64>, Vec<i64>), GecError> {
         let encoded = tokenizer
             .encode(text, true)
             .map_err(|e| GecError::Tokenize(e.to_string()))?;
         let ids: Vec<i64> = encoded.get_ids().iter().map(|&v| i64::from(v)).collect();
         decode::check_input_len(ids.len(), max_len)?;
-        Ok(ids)
+        let mask = encoded
+            .get_attention_mask()
+            .iter()
+            .map(|&v| i64::from(v))
+            .collect();
+        Ok((ids, mask))
     }
     /// A thread-safe grammar corrector backed by split T5 ONNX graphs.
     pub struct T5OnnxCorrector {
@@ -231,13 +236,12 @@ mod onnx_impl {
             if self.max_output_length == 0 {
                 return Ok(String::new());
             }
-            let ids = encode_input(
+            let (ids, mask) = encode_input(
                 &self.tokenizer,
                 &format!("{}{text}", self.prefix),
                 self.max_input_length,
             )?;
             let len = ids.len();
-            let mask = vec![1i64; len];
             let infer = |e: ort::Error| GecError::Inference(e.to_string());
             let (shape, hidden) = {
                 let mut encoder = self
@@ -365,7 +369,30 @@ mod onnx_impl {
                 encode_input(&loaded, "word word word", 2),
                 Err(GecError::Tokenize(_))
             ));
-            assert_eq!(encode_input(&loaded, "word word", 2).unwrap().len(), 2);
+            assert_eq!(encode_input(&loaded, "word word", 2).unwrap().0.len(), 2);
+        }
+        #[test]
+        fn encode_input_preserves_padding_attention_mask() {
+            use tokenizers::{models::wordlevel::WordLevel, PaddingParams, PaddingStrategy};
+
+            let mut tokenizer = Tokenizer::new(
+                WordLevel::builder()
+                    .vocab(
+                        [("[UNK]".to_owned(), 0), ("word".to_owned(), 1)]
+                            .into_iter()
+                            .collect(),
+                    )
+                    .unk_token("[UNK]".into())
+                    .build()
+                    .unwrap(),
+            );
+            tokenizer.with_padding(Some(PaddingParams {
+                strategy: PaddingStrategy::Fixed(4),
+                ..Default::default()
+            }));
+            let (ids, mask) = encode_input(&tokenizer, "word", 4).unwrap();
+            assert_eq!(ids.len(), 4);
+            assert_eq!(mask, [1, 0, 0, 0]);
         }
         #[test]
         fn load_missing_dir_is_model_not_found() {
