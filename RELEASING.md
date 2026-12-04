@@ -12,7 +12,8 @@ the next release must bump the version.
 If a publish fails or times out, some crate versions may already be on
 crates.io. Recover from the same tag as follows:
 
-1. List each workspace crate and its exact version with
+1. Check out the failed tag. Use this checkout for all the following steps.
+2. List each workspace crate and its exact version with
    `cargo metadata --no-deps --format-version 1`. Check each version on
    crates.io using the registry API, replacing `<crate>` and `<version>`:
 
@@ -23,13 +24,13 @@ crates.io. Recover from the same tag as follows:
    HTTP 200 means published; HTTP 404 means not published. Investigate any
    other response before proceeding. Record which versions are present and
    which are missing.
-2. Check out the same tag and publish only the missing crates in dependency
+3. Publish only the missing crates in dependency
    order with `cargo publish --locked -p <crate>`, repeating `-p <crate>` as
    needed. Wait for dependencies to become available before publishing their
    dependents.
-3. Check crates.io again and confirm every workspace crate's exact version is
-   present.
-4. Create the GitHub Release manually for the same tag, using the successful
+4. Run the same crates.io version API check above for every workspace crate's
+   exact version and confirm each returns HTTP 200.
+5. Create the GitHub Release manually for the same tag, using the successful
    build artifacts from that workflow run.
 
 If recovery requires source changes, cut a new lockstep version and tag instead.
