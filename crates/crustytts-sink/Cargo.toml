@@ -2,6 +2,7 @@
 name = "crustytts-sink"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Audio output sinks for crustytts: aplay (ALSA) and in-memory capture for testing."
@@ -12,3 +13,6 @@ categories = ["multimedia::audio"]
 crustytts-core.workspace = true
 ogg.workspace = true
 opus.workspace = true
+
+[lints]
+workspace = true

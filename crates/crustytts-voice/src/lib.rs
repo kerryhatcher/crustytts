@@ -12,6 +12,9 @@ use crustytts_core::{Error, Voice};
 pub const KOKORO_STYLE_DIM: usize = 256;
 
 /// Load a voice from a `.bin` file of raw little-endian `f32`.
+///
+/// # Errors
+/// Returns an error if the file cannot be read or has an invalid voice layout.
 pub fn load_voice(path: impl AsRef<Path>) -> Result<Voice, Error> {
     let path = path.as_ref();
     let bytes = std::fs::read(path)
@@ -22,11 +25,14 @@ pub fn load_voice(path: impl AsRef<Path>) -> Result<Voice, Error> {
 }
 
 /// Parse a voice from raw bytes, for embedding a voice in your own binary.
+///
+/// # Errors
+/// Returns an error when the bytes or the style dimension have an invalid layout.
 pub fn from_bytes(bytes: &[u8], style_dim: usize) -> Result<Voice, Error> {
     if style_dim == 0 {
         return Err(Error::Format("style_dim must be non-zero".into()));
     }
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(Error::Format(format!(
             "{} bytes is not a whole number of f32 values",
             bytes.len()
@@ -34,11 +40,13 @@ pub fn from_bytes(bytes: &[u8], style_dim: usize) -> Result<Voice, Error> {
     }
 
     let floats: Vec<f32> = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
 
-    if floats.is_empty() || floats.len() % style_dim != 0 {
+    if floats.is_empty() || !floats.len().is_multiple_of(style_dim) {
         return Err(Error::Format(format!(
             "{} floats is not a multiple of style_dim {style_dim}",
             floats.len()

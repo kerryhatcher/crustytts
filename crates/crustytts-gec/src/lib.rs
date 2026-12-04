@@ -48,6 +48,9 @@ mod decode;
 /// wrapped in a pipeline.
 pub trait GecCorrector: Send + Sync {
     /// Correct grammar, spelling, and punctuation in `text`.
+    ///
+    /// # Errors
+    /// Returns an error if correction cannot be completed.
     fn correct(&self, text: &str) -> Result<String, GecError>;
 }
 
@@ -90,17 +93,17 @@ impl std::error::Error for GecError {}
 
 #[cfg(feature = "onnx")]
 mod onnx_impl {
-    use super::*;
+    use super::{GecCorrector, GecError, ProofingStage, decode};
     use ort::{
         inputs,
-        session::{builder::GraphOptimizationLevel, Session},
+        session::{Session, builder::GraphOptimizationLevel},
         value::Tensor,
     };
     use std::{
         path::{Path, PathBuf},
         sync::{
-            atomic::{AtomicBool, AtomicU64, Ordering},
             Mutex,
+            atomic::{AtomicBool, AtomicU64, Ordering},
         },
     };
     use tokenizers::Tokenizer;
@@ -186,6 +189,9 @@ mod onnx_impl {
     impl T5OnnxCorrector {
         /// Load encoder and decoder graphs from the directory or its `onnx` subdirectory.
         /// The tokenizer must be at the directory root.
+        ///
+        /// # Errors
+        /// Returns an error if model files cannot be loaded or their inputs are incompatible.
         pub fn load(model_dir: impl AsRef<Path>) -> Result<Self, GecError> {
             let files = resolve_files(model_dir.as_ref())?;
             let encoder = session(&files.encoder)?;
@@ -198,8 +204,16 @@ mod onnx_impl {
                 ),
                 (&decoder, &files.decoder, decode::check_decoder_io),
             ] {
-                let inputs: Vec<_> = session.inputs.iter().map(|i| i.name.as_str()).collect();
-                let outputs: Vec<_> = session.outputs.iter().map(|o| o.name.as_str()).collect();
+                let inputs: Vec<_> = session
+                    .inputs()
+                    .iter()
+                    .map(ort::value::Outlet::name)
+                    .collect();
+                let outputs: Vec<_> = session
+                    .outputs()
+                    .iter()
+                    .map(ort::value::Outlet::name)
+                    .collect();
                 check(&inputs, &outputs)
                     .map_err(|e| GecError::ModelLoad(format!("{}: {e}", path.display())))?;
             }
@@ -220,16 +234,19 @@ mod onnx_impl {
             })
         }
         /// Set the task prefix supplied to the model.
+        #[must_use]
         pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
             self.prefix = prefix.into();
             self
         }
         /// Set the input token limit; longer input is rejected.
+        #[must_use]
         pub fn with_max_input_length(mut self, len: usize) -> Self {
             self.max_input_length = len;
             self
         }
         /// Set the maximum number of generated tokens.
+        #[must_use]
         pub fn with_max_output_length(mut self, len: usize) -> Self {
             self.max_output_length = len;
             self
@@ -297,10 +314,10 @@ mod onnx_impl {
     impl ProofingStage for T5OnnxCorrector {
         fn proof(&self, text: &str) -> String {
             let result = self.correct(text);
-            if let Err(e) = &result {
-                if !self.warned.swap(true, Ordering::Relaxed) {
-                    eprintln!("crustytts-gec: correction failed, using original text: {e}");
-                }
+            if let Err(e) = &result
+                && !self.warned.swap(true, Ordering::Relaxed)
+            {
+                eprintln!("crustytts-gec: correction failed, using original text: {e}");
             }
             decode::proof_or_original(result, text, &self.error_fallbacks)
         }
@@ -337,8 +354,8 @@ mod onnx_impl {
         #[test]
         fn loaded_tokenizer_does_not_truncate_overlong_input() {
             use tokenizers::{
-                models::wordlevel::WordLevel, pre_tokenizers::whitespace::Whitespace,
-                TruncationParams,
+                TruncationParams, models::wordlevel::WordLevel,
+                pre_tokenizers::whitespace::Whitespace,
             };
 
             let temp = TempDir::new();
@@ -379,7 +396,7 @@ mod onnx_impl {
         }
         #[test]
         fn encode_input_preserves_padding_attention_mask() {
-            use tokenizers::{models::wordlevel::WordLevel, PaddingParams, PaddingStrategy};
+            use tokenizers::{PaddingParams, PaddingStrategy, models::wordlevel::WordLevel};
 
             let mut tokenizer = Tokenizer::new(
                 WordLevel::builder()

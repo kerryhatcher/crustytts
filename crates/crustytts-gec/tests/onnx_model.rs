@@ -30,9 +30,9 @@ fn model() -> Option<T5OnnxCorrector> {
 #[test]
 #[ignore = "needs CRUSTYTTS_GEC_MODEL"]
 fn corrects_subject_verb_agreement() {
-    let Some(model) = model() else { return };
     const PROMPT: &str = "grammar: ";
     const INPUT: &str = "She go to the store every day.";
+    let Some(model) = model() else { return };
     let out = model.correct(INPUT).unwrap();
     assert_eq!(out, "She goes to the store every day.");
     eprintln!("ASSERTED prompt={PROMPT:?} input={INPUT:?} output={out:?}");

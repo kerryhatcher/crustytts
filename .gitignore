@@ -1,4 +1,5 @@
 /target
+__pycache__/
 vendor/*/target
 vendor/*/.cargo-ok
 .pi-subagents/

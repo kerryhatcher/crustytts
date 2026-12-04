@@ -2,6 +2,7 @@
 name = "crustytts-summarize"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Transcript summarization for TTS notifications: extracts the last thing Claude did into a single spoken sentence."
@@ -12,3 +13,6 @@ categories = ["text-processing"]
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
+
+[lints]
+workspace = true

@@ -29,6 +29,7 @@ pub struct SummarizeRequest<'a> {
 
 impl<'a> SummarizeRequest<'a> {
     /// Create a request with sensible defaults.
+    #[must_use]
     pub fn new(model: &'a str, prompt: &'a str, text: &'a str) -> Self {
         Self {
             model,
@@ -40,12 +41,14 @@ impl<'a> SummarizeRequest<'a> {
     }
 
     /// Override the max output tokens.
+    #[must_use]
     pub fn with_max_tokens(mut self, n: u32) -> Self {
         self.max_tokens = n;
         self
     }
 
     /// Override the request timeout.
+    #[must_use]
     pub fn with_timeout(mut self, secs: u64) -> Self {
         self.timeout_secs = secs;
         self
@@ -56,6 +59,9 @@ impl<'a> SummarizeRequest<'a> {
 ///
 /// Returns `Ok(Some(summary))` on success, `Ok(None)` if the model returned
 /// empty, and `Err` on network or protocol errors.
+///
+/// # Errors
+/// Returns an error if the request fails or the response cannot be decoded.
 pub fn summarize(req: &SummarizeRequest<'_>) -> Result<Option<String>, String> {
     let full_prompt = format!("{}\n\n{}", req.prompt, req.text);
 

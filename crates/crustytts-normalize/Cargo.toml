@@ -2,6 +2,7 @@
 name = "crustytts-normalize"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Text normalization for TTS: expands clock times and month abbreviations before phonemization."
@@ -10,3 +11,6 @@ categories = ["text-processing"]
 
 [dependencies]
 crustytts-core.workspace = true
+
+[lints]
+workspace = true

@@ -25,6 +25,7 @@ fn vocab() -> &'static HashMap<String, i64> {
 pub struct KokoroTokenizer;
 
 impl KokoroTokenizer {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -34,6 +35,7 @@ impl KokoroTokenizer {
     /// [`encode`](Tokenizer::encode) drops these silently, which is the right
     /// runtime behavior but hides bugs during development — a phonemizer
     /// emitting the wrong alphabet shows up here as a long list.
+    #[must_use]
     pub fn unknown_chars(&self, phonemes: &str) -> Vec<char> {
         let v = vocab();
         phonemes
@@ -88,7 +90,7 @@ mod tests {
 
     #[test]
     fn reports_unknown_characters_for_debugging() {
-        assert!(KokoroTokenizer.unknown_chars("klˈɔd").is_empty());
+        assert_eq!(KokoroTokenizer.unknown_chars("klˈɔd"), [] as [char; 0]);
         assert_eq!(KokoroTokenizer.unknown_chars("k\tl"), vec!['\t']);
     }
 }

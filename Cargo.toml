@@ -1,6 +1,8 @@
 [workspace]
+resolver = "3"
 members = [
     "crates/crustytts-core",
+    "crates/crustytts-harper",
     "crates/crustytts-normalize",
     "crates/crustytts-phonemize",
     "crates/crustytts-tokenizer",
@@ -17,26 +19,38 @@ members = [
 
 [workspace.package]
 version = "0.4.1"
-edition = "2021"
-license = "MIT"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/kerryhatcher/crustytts"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 # ── external ───────────────────────────────────────────────────────────────
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-fs2 = "0.4"
 ogg = "0.9"
 opus = "0.4"
-reqwest = { version = "0.12", features = ["blocking", "json"] }
-ort = { version = "=2.0.0-rc.10" }
-tokenizers = "0.21"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-24"] }
+tokenizers = { version = "0.21", default-features = false, features = ["onig", "progressbar"] }
 voice-g2p = "0.2.2"
 symspell = "0.5"
 spellbook = "0.4"
 nlprule = "0.6"
-harper-core = "2"
+harper-core = { package = "crustytts-harper", version = "0.4.1", path = "crates/crustytts-harper" }
 
 # ── internal (lockstep) ────────────────────────────────────────────────────
 crustytts-core = { version = "0.4.1", path = "crates/crustytts-core" }
@@ -47,10 +61,9 @@ crustytts-kokoro = { version = "0.4.1", path = "crates/crustytts-kokoro" }
 crustytts-sink = { version = "0.4.1", path = "crates/crustytts-sink" }
 crustytts-voice = { version = "0.4.1", path = "crates/crustytts-voice" }
 crustytts-summarize = { version = "0.4.1", path = "crates/crustytts-summarize" }
-crustytts-spellcheck = { version = "0.4.1", path = "crates/crustytts-spellcheck" }
+crustytts-spellcheck = { version = "0.4.1", path = "crates/crustytts-spellcheck", default-features = false }
 crustytts-chatspeak = { version = "0.4.1", path = "crates/crustytts-chatspeak" }
 crustytts-sentence = { version = "0.4.1", path = "crates/crustytts-sentence" }
-crustytts-gec = { version = "0.4.1", path = "crates/crustytts-gec" }
 crustytts-codespell = { version = "0.4.1", path = "crates/crustytts-codespell" }
 
 # ── root package (crustytts binary) ──────────────────────────────────────────
@@ -59,12 +72,17 @@ crustytts-codespell = { version = "0.4.1", path = "crates/crustytts-codespell" }
 name = "crustytts"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Claude Code Stop hook TTS announcer — summarizes session transcripts and speaks them aloud via Kokoro-82M neural TTS. No Python, no cloud, no API keys."
-homepage = "https://github.com/kerryhatcher/crustytts"
 keywords = ["tts", "claude", "kokoro", "text-to-speech", "notifications"]
 categories = ["text-processing", "multimedia::audio", "command-line-utilities"]
+
+[features]
+default = ["harper"]
+# Enable Harper grammar suggestions in --proof.
+harper = ["crustytts-spellcheck/harper"]
 
 [[bin]]
 name = "crustytts"
@@ -78,7 +96,6 @@ path = "examples/speak.rs"
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
-fs2.workspace = true
 crustytts-core.workspace = true
 crustytts-normalize.workspace = true
 crustytts-phonemize = { workspace = true, features = ["oov-llm", "json-import"] }
@@ -87,9 +104,17 @@ crustytts-kokoro.workspace = true
 crustytts-sink.workspace = true
 crustytts-voice.workspace = true
 crustytts-summarize.workspace = true
-crustytts-spellcheck.workspace = true
+crustytts-spellcheck = { workspace = true, features = ["symspell", "spellbook", "nlprule", "ollama"] }
 crustytts-chatspeak.workspace = true
 crustytts-sentence.workspace = true
-crustytts-gec.workspace = true
 crustytts-codespell.workspace = true
 flate2 = "1.1"
+
+[lints]
+workspace = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = true

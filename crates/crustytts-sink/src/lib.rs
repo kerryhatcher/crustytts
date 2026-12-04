@@ -7,8 +7,8 @@
 mod file;
 
 pub use file::{
-    check_ogg_settings, encode_ogg_opus, encode_wav, write_file, EncodeOptions, FileFormat,
-    DEFAULT_OGG_BITRATE_KBPS, OGG_BITRATE_RANGE_KBPS,
+    DEFAULT_OGG_BITRATE_KBPS, EncodeOptions, FileFormat, OGG_BITRATE_RANGE_KBPS,
+    check_ogg_settings, encode_ogg_opus, encode_wav, write_file,
 };
 
 use std::io::Write;
@@ -31,6 +31,7 @@ impl Default for AplaySink {
 }
 
 impl AplaySink {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -95,11 +96,15 @@ pub struct CaptureSink {
 }
 
 impl CaptureSink {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Everything played so far, in order.
+    ///
+    /// # Panics
+    /// Panics if another thread panicked while holding the capture lock.
     pub fn captured(&self) -> Vec<Audio> {
         self.captured.lock().expect("capture lock").clone()
     }

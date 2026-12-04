@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ort::session::{builder::GraphOptimizationLevel, Session};
+use ort::session::{Session, builder::GraphOptimizationLevel};
 use ort::value::Tensor;
 
 use crustytts_core::{Audio, Error, Synthesizer, Voice};
@@ -24,12 +24,17 @@ impl KokoroOnnx {
     ///
     /// Use the `model_q8f16.onnx` (or full-precision) file from the
     /// `onnx-community/Kokoro-82M-v1.0-ONNX` repository.
+    ///
+    /// # Errors
+    /// Returns an error if the ONNX model cannot be loaded.
     pub fn load(model_path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = model_path.as_ref();
 
         let session = Session::builder()
-            .and_then(|b| b.with_optimization_level(GraphOptimizationLevel::Level3))
-            .and_then(|b| b.commit_from_file(path))
+            .map_err(|e| Error::Asset(format!("cannot initialize model {}: {e}", path.display())))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| Error::Asset(format!("cannot configure model {}: {e}", path.display())))?
+            .commit_from_file(path)
             .map_err(|e| Error::Asset(format!("cannot load model {}: {e}", path.display())))?;
 
         Ok(Self {
@@ -39,6 +44,7 @@ impl KokoroOnnx {
     }
 
     /// Set the speaking rate. 1.0 is natural; higher is faster.
+    #[must_use]
     pub fn with_speed(mut self, speed: f32) -> Self {
         self.speed = speed.clamp(0.1, 5.0);
         self

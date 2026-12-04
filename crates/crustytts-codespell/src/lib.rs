@@ -51,6 +51,7 @@ impl CodespellDict {
     ///
     /// This is cheap — call it once and share the result. For even cheaper
     /// sharing, use [`CodespellDict::global`].
+    #[must_use]
     pub fn load() -> Self {
         let corrections = parse_dictionary(DICTIONARY);
         Self { corrections }
@@ -64,18 +65,21 @@ impl CodespellDict {
 
     /// Look up a single word. Returns `Some(correction)` if the word is a
     /// known misspelling, or `None` if it's not in the dictionary.
+    #[must_use]
     pub fn correct_word(&self, word: &str) -> Option<&str> {
         self.corrections
             .get(&word.to_lowercase())
-            .map(|s| s.as_str())
+            .map(std::string::String::as_str)
     }
 
     /// Number of entries in the dictionary.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.corrections.len()
     }
 
     /// Whether the dictionary is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.corrections.is_empty()
     }
@@ -122,10 +126,10 @@ impl CodespellDict {
         let lower = word.to_lowercase();
         if let Some(correction) = self.corrections.get(&lower) {
             // Preserve capitalization of the original word
-            if word.chars().all(|c| c.is_uppercase()) {
+            if word.chars().all(char::is_uppercase) {
                 return correction.to_uppercase();
             }
-            if word.chars().next().is_some_and(|c| c.is_uppercase()) {
+            if word.chars().next().is_some_and(char::is_uppercase) {
                 return titlecase_first(correction);
             }
             return correction.clone();
@@ -147,7 +151,7 @@ fn titlecase_first(s: &str) -> String {
 /// The raw dictionary text, embedded at compile time.
 const DICTIONARY: &str = include_str!("../dictionary.txt");
 
-/// Parse the codespell dictionary format into a HashMap.
+/// Parse the codespell dictionary format into a `HashMap`.
 ///
 /// Format: `typo->correction1, correction2, ...`
 /// - Lines starting with `#` are comments (none in the current dictionary)
