@@ -17,7 +17,7 @@ crates.io. Recover from the same tag as follows:
    crates.io using the registry API, replacing `<crate>` and `<version>`:
 
    ```sh
-   curl -sS -o /dev/null -w '%{http_code}\n' 'https://crates.io/api/v1/crates/<crate>/<version>'
+   curl -sS -o /dev/null -w '%{http_code}\n' -A 'crustytts-release-review/1.0 (https://github.com/kerryhatcher/crustytts)' 'https://crates.io/api/v1/crates/<crate>/<version>'
    ```
 
    HTTP 200 means published; HTTP 404 means not published. Investigate any
