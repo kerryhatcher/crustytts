@@ -108,3 +108,14 @@ create_test!(lukas_homework.md, 4, Dialect::American);
 
 // Org mode tests
 create_org_test!(index.org, 48, Dialect::American);
+
+#[test]
+fn lints_org_fixture_with_crlf() {
+    let source = include_str!("./test_sources/index.org")
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
+    let dictionary = FstDictionary::curated();
+    let document = Document::new(&source, &OrgMode, &dictionary);
+    let mut linter = LintGroup::new_curated(dictionary, Dialect::American);
+    assert_eq!(linter.lint(&document).len(), 48);
+}
