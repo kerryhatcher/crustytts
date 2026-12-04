@@ -29,7 +29,7 @@ impl Default for OpenCompounds {
             compound_to_phrase.insert(
                 phrase
                     .split_whitespace()
-                    .map(|s| s.to_lowercase())
+                    .map(str::to_lowercase)
                     .collect::<String>(),
                 phrase.to_string(),
             );

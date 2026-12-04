@@ -539,13 +539,16 @@ impl LintGroup {
             .keys()
             .chain(self.chunk_expr_linters.keys())
             .chain(self.sentence_expr_linters.keys())
-            .map(|v| v.as_str())
+            .map(String::as_str)
     }
 
     /// Set all contained rules to a specific value.
     /// Passing `None` will unset that rule, allowing it to assume its default state.
     pub fn set_all_rules_to(&mut self, enabled: Option<bool>) {
-        let keys = self.iter_keys().map(|v| v.to_string()).collect::<Vec<_>>();
+        let keys = self
+            .iter_keys()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
 
         for key in keys {
             match enabled {

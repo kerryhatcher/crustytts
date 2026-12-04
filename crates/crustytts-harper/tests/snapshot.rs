@@ -30,7 +30,7 @@ pub fn get_text_files() -> Vec<PathBuf> {
     let mut files = vec![];
     for entry in std::fs::read_dir(get_text_dir())
         .unwrap()
-        .filter_map(|f| f.ok())
+        .filter_map(Result::ok)
         .filter(|f| f.metadata().unwrap().is_file())
     {
         let path = entry.path();

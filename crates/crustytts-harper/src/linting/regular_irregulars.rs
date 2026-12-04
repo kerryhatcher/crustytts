@@ -112,7 +112,7 @@ fn handle_adjectives(suggs: &mut HashSet<String>, chars: &[char]) {
         // Irregular comparatives: gooder -> better etc.
         let key = chars[..chars.len() - 2].iter().collect::<String>();
         if let Some(forms) = get_irreg_compar(&key) {
-            suggs.extend(forms.iter().map(|s| s.to_string()));
+            suggs.extend(forms.iter().map(ToString::to_string));
         }
     }
 
@@ -120,8 +120,23 @@ fn handle_adjectives(suggs: &mut HashSet<String>, chars: &[char]) {
         // Irregular superlatives: goodest -> best etc.
         let key = chars[..chars.len() - 2].iter().collect::<String>();
         if let Some(forms) = get_irreg_super(&key) {
-            suggs.extend(forms.iter().map(|s| s.to_string()));
+            suggs.extend(forms.iter().map(ToString::to_string));
         }
+    }
+}
+
+fn add_known_plural(
+    dict: &dyn Dictionary,
+    plurals: &mut Vec<Vec<char>>,
+    stem: &[char],
+    suffix: &[char],
+) {
+    let plural = [stem, suffix].concat();
+    if dict
+        .get_word_metadata(&plural)
+        .is_some_and(|m| m.is_plural_noun())
+    {
+        plurals.push(plural);
     }
 }
 
@@ -149,51 +164,18 @@ fn handle_plural_nouns(dict: &dyn Dictionary, suggs: &mut HashSet<String>, chars
                 plurals.push(pl.chars().collect());
             }
 
-            // skys -> sky -> skies etc.
-            if let Some(drop_y) = sg.strip_suffix(&['y']) {
-                let mut add_ies = drop_y.to_vec();
-                add_ies.extend(['i', 'e', 's']);
-                if dict
-                    .get_word_metadata(&add_ies)
-                    .is_some_and(|m| m.is_plural_noun())
-                {
-                    plurals.push(add_ies);
+            // skys → skies, knifes → knives, calfs → calves, tomatos → tomatoes.
+            for (suffix, replacement) in [
+                (&['y'][..], &['i', 'e', 's'][..]),
+                (&['f', 'e'][..], &['v', 'e', 's'][..]),
+                (&['f'][..], &['v', 'e', 's'][..]),
+            ] {
+                if let Some(stem) = sg.strip_suffix(suffix) {
+                    add_known_plural(dict, &mut plurals, stem, replacement);
                 }
             }
-
-            // knifes -> knife -> knives etc. (No because "knifes" is a legit verb)
-            if let Some(drop_fe) = sg.strip_suffix(&['f', 'e']) {
-                let mut add_ves = drop_fe.to_vec();
-                add_ves.extend(['v', 'e', 's']);
-                if dict
-                    .get_word_metadata(&add_ves)
-                    .is_some_and(|m| m.is_plural_noun())
-                {
-                    plurals.push(add_ves);
-                }
-            }
-            // calfs -> calf -> calves etc.
-            if let Some(drop_f) = sg.strip_suffix(&['f']) {
-                let mut add_ves = drop_f.to_vec();
-                add_ves.extend(['v', 'e', 's']);
-                if dict
-                    .get_word_metadata(&add_ves)
-                    .is_some_and(|m| m.is_plural_noun())
-                {
-                    plurals.push(add_ves);
-                }
-            }
-            // tomatos -> tomato -> tomatoes etc.
-            // TODO: boxs -> box -> boxes ?
             if sg.ends_with_ignore_ascii_case_chars(&['o']) {
-                let mut add_es = sg.to_vec();
-                add_es.extend(['e', 's']);
-                if dict
-                    .get_word_metadata(&add_es)
-                    .is_some_and(|m| m.is_plural_noun())
-                {
-                    plurals.push(add_es);
-                }
+                add_known_plural(dict, &mut plurals, sg, &['e', 's']);
             }
 
             // TODO are there words which double the last consonant to pluralize? gas? whiz?

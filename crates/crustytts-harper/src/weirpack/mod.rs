@@ -150,11 +150,11 @@ impl Weirpack {
                 let path = Path::new(&name);
                 let file_name = path
                     .file_name()
-                    .and_then(|segment| segment.to_str())
+                    .and_then(std::ffi::OsStr::to_str)
                     .ok_or_else(|| Error::InvalidRuleFileName(name.clone()))?;
                 let rule_name = Path::new(file_name)
                     .file_stem()
-                    .and_then(|stem| stem.to_str())
+                    .and_then(std::ffi::OsStr::to_str)
                     .ok_or_else(|| Error::InvalidRuleFileName(name.clone()))?;
 
                 let mut contents = String::new();

@@ -1,7 +1,7 @@
 use itertools::Itertools;
 
 use crate::{
-    CharStringExt, Dialect, Document, OrthFlags, TokenStringExt,
+    CharStringExt, Dialect, Document, OrthFlags, Token, TokenStringExt,
     indefinite_article::{InitialSound, starts_with_vowel},
     linting::{Lint, LintKind, Linter, Suggestion},
 };
@@ -15,6 +15,25 @@ impl AnA {
     pub fn new(dialect: Dialect) -> Self {
         Self { dialect }
     }
+}
+
+// A capital A may be a grade when it starts a range or follows an article.
+fn is_grade(
+    document: &Document,
+    chunk: &[Token],
+    first_idx: usize,
+    second_idx: usize,
+    second: &[char],
+) -> bool {
+    (second_idx == first_idx + 2
+        && chunk[first_idx + 1].kind.is_hyphen()
+        && ('B'..='F').contains(&second[0]))
+        || document
+            .get_next_word_from_offset(first_idx, -1)
+            .is_some_and(|prev| {
+                prev.get_ch(document.get_source())
+                    .eq_any_ignore_ascii_case_chars(&[&['a'], &['a', 'n']])
+            })
 }
 
 impl Linter for AnA {
@@ -45,24 +64,10 @@ impl Linter for AnA {
                     .next()
                     .unwrap_or(chars_second);
 
-                // Capital letter 'A' might be a test grade rather than an article
-                if chars_first == ['A'] {
-                    // Check for range of test grades starting with "A-"
-                    if second_idx == first_idx + 2
-                        && chunk[first_idx + 1].kind.is_hyphen()
-                        && ('B'..='F').contains(&chars_second[0])
-                    {
-                        continue;
-                    }
-
-                    // Check for an indefinite article before: "an A" or "a A"
-                    if let Some(prev) = document.get_next_word_from_offset(first_idx, -1)
-                        && prev
-                            .get_ch(document.get_source())
-                            .eq_any_ignore_ascii_case_chars(&[&['a'], &['a', 'n']])
-                    {
-                        continue;
-                    }
+                if chars_first == ['A']
+                    && is_grade(document, chunk, first_idx, second_idx, chars_second)
+                {
+                    continue;
                 }
 
                 let is_a_an = match chars_first {

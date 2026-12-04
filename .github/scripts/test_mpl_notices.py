@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import tempfile
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -34,16 +35,21 @@ class NoticeTests(unittest.TestCase):
 
     def test_command_writes_and_checks_notice(self):
         with tempfile.TemporaryDirectory() as directory:
-            notice_path = Path(directory) / "notice.txt"
-            output = io.StringIO()
-            with patch.object(sys, "argv", ["mpl_notices.py"]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))), contextlib.redirect_stdout(output):
-                mpl_notices.main()
-            notice_path.write_text(output.getvalue(), encoding="utf-8")
-            with patch.object(sys, "argv", ["mpl_notices.py", "--check", str(notice_path)]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))):
-                mpl_notices.main()
-            notice_path.write_text("stale", encoding="utf-8")
-            with patch.object(sys, "argv", ["mpl_notices.py", "--check", str(notice_path)]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                mpl_notices.main()
+            previous_directory = Path.cwd()
+            os.chdir(directory)
+            try:
+                notice_path = Path(directory) / "NOTICE-THIRD-PARTY.txt"
+                output = io.StringIO()
+                with patch.object(sys, "argv", ["mpl_notices.py"]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))), contextlib.redirect_stdout(output):
+                    mpl_notices.main()
+                notice_path.write_text(output.getvalue(), encoding="utf-8")
+                with patch.object(sys, "argv", ["mpl_notices.py", "--check"]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))):
+                    mpl_notices.main()
+                notice_path.write_text("stale", encoding="utf-8")
+                with patch.object(sys, "argv", ["mpl_notices.py", "--check"]), patch.object(sys, "stdin", io.StringIO(json.dumps(self.metadata))), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    mpl_notices.main()
+            finally:
+                os.chdir(previous_directory)
 
 
 if __name__ == "__main__":

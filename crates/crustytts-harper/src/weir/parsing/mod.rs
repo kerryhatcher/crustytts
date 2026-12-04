@@ -93,9 +93,8 @@ fn locate_matching_brace(
         } else if is_close(&cur.kind) {
             if visited_opens == 0 {
                 return Some(cursor);
-            } else {
-                visited_opens -= 1;
             }
+            visited_opens -= 1;
         }
 
         cursor += 1;

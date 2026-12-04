@@ -5,13 +5,13 @@ use super::{Lint, LintKind, Linter};
 use crate::{Document, Span, TokenStringExt, linting::Suggestion};
 use hashbrown::HashSet;
 
-static THROW: LazyLock<HashSet<&'static str>> =
+static THROW: LazyLock<HashSet<&str>> =
     LazyLock::new(|| HashSet::from(["throw", "throws", "threw", "thrown", "throwing"]));
 
-static JUNK: LazyLock<HashSet<&'static str>> =
+static JUNK: LazyLock<HashSet<&str>> =
     LazyLock::new(|| HashSet::from(["rubbish", "trash", "garbage", "junk"]));
 
-static ADV_PREP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+static ADV_PREP: LazyLock<HashSet<&str>> = LazyLock::new(|| {
     HashSet::from([
         // adverbs
         "away",
@@ -44,47 +44,14 @@ impl Linter for ThrowRubbish {
                     continue;
                 }
 
-                let chunk_rest = &chunk[verb_i + 1..];
-                let mut adv_prep_seen = false;
-                let mut junk_seen = false;
-                let mut last_i = None;
-
-                for (rest_i, token) in chunk_rest.iter().enumerate() {
-                    let chunk_i = verb_i + rest_i + 1;
-                    let token_str = document.get_span_content_str(&token.span).to_lowercase();
-
-                    if ADV_PREP.contains(token_str.as_str()) {
-                        adv_prep_seen = true;
-                        last_i = Some(chunk_i);
-                        if junk_seen {
-                            break;
-                        }
-                    }
-                    if JUNK.contains(token_str.as_str()) {
-                        // Check if this is being used as a qualifier for another noun
-                        // by looking at the next token after any whitespace
-                        if let Some(next_token) = document.get_next_word_from_offset(chunk_i, 1)
-                            && next_token.kind.is_noun()
-                            && !is_progressive_verb_form(document, next_token)
-                        {
-                            continue; // Skip if it's being used as an adjective
-                        }
-                        junk_seen = true;
-                        last_i = Some(chunk_i);
-                        if adv_prep_seen {
-                            break;
-                        }
-                    }
-                }
-
-                if junk_seen && !adv_prep_seen {
-                    let span = Span::new(chunk[verb_i].span.start, chunk[last_i.unwrap()].span.end);
+                if let Some(last_i) = unqualified_junk_end(document, chunk, verb_i) {
+                    let span = Span::new(chunk[verb_i].span.start, chunk[last_i].span.end);
 
                     let verb = document.get_span_content_str(&chunk[verb_i].span);
 
                     let rest = document.get_span_content_str(&Span::new(
                         chunk[verb_i].span.end,
-                        chunk[last_i.unwrap()].span.end,
+                        chunk[last_i].span.end,
                     ));
 
                     // Generate all possible suggestions
@@ -114,6 +81,46 @@ impl Linter for ThrowRubbish {
     fn description(&self) -> &str {
         "Checks for throwing rubbish rather than throwing it away."
     }
+}
+
+fn unqualified_junk_end(
+    document: &Document,
+    chunk: &[crate::Token],
+    verb_i: usize,
+) -> Option<usize> {
+    let chunk_rest = &chunk[verb_i + 1..];
+    let mut adv_prep_seen = false;
+    let mut junk_seen = false;
+    let mut last_i = None;
+
+    for (rest_i, token) in chunk_rest.iter().enumerate() {
+        let chunk_i = verb_i + rest_i + 1;
+        let token_str = document.get_span_content_str(&token.span).to_lowercase();
+
+        if ADV_PREP.contains(token_str.as_str()) {
+            adv_prep_seen = true;
+            last_i = Some(chunk_i);
+            if junk_seen {
+                break;
+            }
+        }
+        if JUNK.contains(token_str.as_str()) {
+            // Check if this is being used as a qualifier for another noun
+            // by looking at the next token after any whitespace
+            if let Some(next_token) = document.get_next_word_from_offset(chunk_i, 1)
+                && next_token.kind.is_noun()
+                && !is_progressive_verb_form(document, next_token)
+            {
+                continue; // Skip if it's being used as an adjective
+            }
+            junk_seen = true;
+            last_i = Some(chunk_i);
+            if adv_prep_seen {
+                break;
+            }
+        }
+    }
+    last_i.filter(|_| junk_seen && !adv_prep_seen)
 }
 
 // TODO replace this when we have proper support for progressive verb form in metadata

@@ -475,9 +475,8 @@ impl DictWordMetadata {
         if let Some(verb) = self.verb {
             if let Some(forms) = verb.verb_forms {
                 return forms.is_empty() || forms.contains(VerbFormFlags::LEMMA);
-            } else {
-                return true;
             }
+            return true;
         }
         false
     }

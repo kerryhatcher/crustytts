@@ -1,5 +1,5 @@
 use super::{Lint, LintKind, Linter, Suggestion};
-use crate::{Document, Span, TokenStringExt};
+use crate::{Document, Span, Token, TokenStringExt};
 
 /// Detect sequences of words of the form "adjective of a".
 #[derive(Debug, Clone, Copy, Default)]
@@ -53,16 +53,33 @@ fn is_bad_adjective(word: &str) -> bool {
         .any(|&adj| word.eq_ignore_ascii_case(adj))
 }
 
+fn of_a_tokens(document: &Document, i: usize) -> Option<(&Token, &Token, &Token)> {
+    let first_space = document.get_token(i + 1)?;
+    let of = document.get_token(i + 2)?;
+    let second_space = document.get_token(i + 3)?;
+    let article = document.get_token(i + 4)?;
+
+    if !first_space.kind.is_whitespace()
+        || !of.kind.is_word()
+        || !document
+            .get_span_content_str(&of.span)
+            .eq_ignore_ascii_case("of")
+        || !second_space.kind.is_whitespace()
+        || !article.kind.is_word()
+    {
+        return None;
+    }
+
+    let article_text = document.get_span_content_str(&article.span).to_lowercase();
+    matches!(article_text.as_str(), "a" | "an").then_some((first_space, second_space, article))
+}
+
 impl Linter for AdjectiveOfA {
     fn lint(&mut self, document: &Document) -> Vec<Lint> {
         let mut lints = Vec::new();
 
         for i in document.iter_adjective_indices() {
             let adjective = document.get_token(i).unwrap();
-            let space_1 = document.get_token(i + 1);
-            let word_of = document.get_token(i + 2);
-            let space_2 = document.get_token(i + 3);
-            let a_or_an = document.get_token(i + 4);
             let adj_str = document
                 .get_span_content_str(&adjective.span)
                 .to_lowercase();
@@ -98,33 +115,9 @@ impl Linter for AdjectiveOfA {
                 continue;
             }
 
-            if space_1.is_none() || word_of.is_none() || space_2.is_none() || a_or_an.is_none() {
+            let Some((space_1, space_2, a_or_an)) = of_a_tokens(document, i) else {
                 continue;
-            }
-            let space_1 = space_1.unwrap();
-            if !space_1.kind.is_whitespace() {
-                continue;
-            }
-            let word_of = word_of.unwrap();
-            if !word_of.kind.is_word() {
-                continue;
-            }
-            let word_of = document.get_span_content_str(&word_of.span).to_lowercase();
-            if word_of != "of" {
-                continue;
-            }
-            let space_2 = space_2.unwrap();
-            if !space_2.kind.is_whitespace() {
-                continue;
-            }
-            let a_or_an = a_or_an.unwrap();
-            if !a_or_an.kind.is_word() {
-                continue;
-            }
-            let a_or_an_str = document.get_span_content_str(&a_or_an.span).to_lowercase();
-            if a_or_an_str != "a" && a_or_an_str != "an" {
-                continue;
-            }
+            };
 
             // Whitespace may differ, add the other replacement if so
             let mut sugg_1 = Vec::new();

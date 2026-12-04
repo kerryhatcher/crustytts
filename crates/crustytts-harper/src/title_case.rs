@@ -8,6 +8,30 @@ use crate::Punctuation;
 use crate::spell::Dictionary;
 use crate::{CharStringExt, Document, TokenStringExt, parsers::Parser};
 
+// Apply the dictionary spelling and report whether it starts with intentional lowercase.
+fn apply_proper_noun_spelling(
+    word: &Token,
+    source: &[char],
+    dict: &impl Dictionary,
+    mut set_char: impl FnMut(usize, char),
+) -> bool {
+    let Some(Some(metadata)) = word.kind.as_word() else {
+        return false;
+    };
+    if !metadata.is_proper_noun() {
+        return false;
+    }
+    let Some(spelling) = dict.get_correct_capitalization_of(word.get_ch(source)) else {
+        return false;
+    };
+    for (offset, &letter) in spelling.iter().enumerate() {
+        if letter.is_alphabetic() {
+            set_char(offset, letter);
+        }
+    }
+    metadata.is_lower_camel()
+}
+
 /// Returns `true` if the word at `word_idx` is "am" or "pm" (case-insensitive)
 /// and is immediately preceded by a number, possibly with a colon between
 /// (e.g. "9:05am", "5pm").
@@ -115,31 +139,10 @@ pub fn try_make_title_case(
             continue;
         }
 
-        // Tracks whether the proper-noun canonical-capitalization pass below
-        // wrote an intentionally camelCase form (e.g., `iPhone`, `eBay`,
-        // `macOS`). When true, the title-case rules below must not overwrite
-        // that intentional lowercase first letter. Detected via the
-        // dictionary's pre-computed `LOWER_CAMEL` orthography flag rather
-        // than by re-inspecting the canonical string.
-        let mut canonical_is_camel_case = false;
-
-        if let Some(Some(metadata)) = word.kind.as_word()
-            && metadata.is_proper_noun()
-        {
-            // Replace it with the dictionary entry verbatim.
-            let orig_text = word.get_ch(source);
-
-            if let Some(correct_caps) = dict.get_correct_capitalization_of(orig_text) {
-                // It should match the dictionary verbatim
-                for (i, c) in correct_caps.iter().enumerate() {
-                    if c.is_alphabetic() {
-                        set_output_char(word.span.start - start_index + i, *c);
-                    }
-                }
-
-                canonical_is_camel_case = metadata.is_lower_camel();
-            }
-        };
+        let canonical_is_camel_case =
+            apply_proper_noun_spelling(word, source, dict, |offset, letter| {
+                set_output_char(word.span.start - start_index + offset, letter);
+            });
 
         // Capitalize the first word following a colon to match Chicago style.
         let is_after_colon = toks[previous_word_index..word_idx]

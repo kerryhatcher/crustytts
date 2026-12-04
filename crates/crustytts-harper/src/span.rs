@@ -175,7 +175,7 @@ impl<T: Display + std::fmt::Debug> Span<T> {
     /// Gets the content of this [`Span<T>`] as a [`String`].
     pub fn get_content_string(&self, source: &[T]) -> String {
         if let Some(content) = self.try_get_content(source) {
-            content.iter().map(|t| t.to_string()).collect()
+            content.iter().map(ToString::to_string).collect()
         } else {
             panic!("Could not get position {self:?} within \"{source:?}\"")
         }

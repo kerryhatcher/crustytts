@@ -31,7 +31,7 @@ impl StructuredConfig {
     /// Validate that the structure of the settings is valid.
     /// Returns `true` if it is valid and `false` otherwise.
     pub fn validate(&self) -> bool {
-        self.settings.iter().all(|s| s.validate())
+        self.settings.iter().all(Setting::validate)
     }
 
     /// Creates a [`FlatConfig`] that represents these settings.

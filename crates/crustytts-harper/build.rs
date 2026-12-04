@@ -41,7 +41,7 @@ fn collect_weir_files(dir: &Path, group_root: &Path, weir_root: &Path) -> Vec<St
         .filter_map(Result::ok)
         .collect::<Vec<_>>();
 
-    entries.sort_by_key(|entry| entry.path());
+    entries.sort_by_key(fs::DirEntry::path);
 
     let mut rules = Vec::new();
 
@@ -80,7 +80,7 @@ fn main() {
         .filter_map(Result::ok)
         .collect::<Vec<_>>();
 
-    entries.sort_by_key(|entry| entry.path());
+    entries.sort_by_key(fs::DirEntry::path);
 
     let mut standalone_rules = Vec::new();
     let mut grouped_rules = Vec::new();

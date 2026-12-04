@@ -166,7 +166,6 @@ mod tests {
     }
 
     #[test]
-
     fn dont_fix_faster_that_way() {
         assert_no_lints(
             "You will get an answer quicker that way!",

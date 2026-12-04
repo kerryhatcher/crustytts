@@ -29,35 +29,31 @@ impl ExpandMemoryShorthands {
 
     fn get_replacement(abbreviation: &str, plural: Option<bool>) -> Option<&'static str> {
         let is_plural = plural.unwrap_or(abbreviation.ends_with('s'));
-        match abbreviation {
-            "B" => Some(if is_plural { "bytes" } else { "byte" }),
-            "kB" => Some(if is_plural { "kilobytes" } else { "kilobyte" }),
-            "MB" => Some(if is_plural { "megabytes" } else { "megabyte" }),
-            "GB" => Some(if is_plural { "gigabytes" } else { "gigabyte" }),
-            "TB" => Some(if is_plural { "terabytes" } else { "terabyte" }),
-            "PB" => Some(if is_plural { "petabytes" } else { "petabyte" }),
-            "EB" => Some(if is_plural { "exabytes" } else { "exabyte" }),
-            "ZB" => Some(if is_plural { "zettabytes" } else { "zettabyte" }),
-            "YB" => Some(if is_plural { "yottabytes" } else { "yottabyte" }),
-            "RB" => Some(if is_plural { "ronnabytes" } else { "ronnabyte" }),
-            "QB" => Some(if is_plural {
-                "quettabytes"
-            } else {
-                "quettabyte"
-            }),
-            "KiB" => Some(if is_plural { "kibibytes" } else { "kibibyte" }),
-            "MiB" => Some(if is_plural { "mebibytes" } else { "mebibyte" }),
-            "GiB" => Some(if is_plural { "gibibytes" } else { "gibibyte" }),
-            "TiB" => Some(if is_plural { "tebibytes" } else { "tebibyte" }),
-            "PiB" => Some(if is_plural { "pebibytes" } else { "pebibyte" }),
-            "EiB" => Some(if is_plural { "exbibytes" } else { "exbibyte" }),
-            "ZiB" => Some(if is_plural { "zebibytes" } else { "zebibyte" }),
-            "YiB" => Some(if is_plural { "yobibytes" } else { "yobibyte" }),
-            "RiB" => Some(if is_plural { "robibytes" } else { "robibyte" }),
-            "QiB" => Some(if is_plural { "quebibytes" } else { "quebibyte" }),
-
-            _ => None,
-        }
+        let (singular, plural) = match abbreviation {
+            "B" => ("byte", "bytes"),
+            "kB" => ("kilobyte", "kilobytes"),
+            "MB" => ("megabyte", "megabytes"),
+            "GB" => ("gigabyte", "gigabytes"),
+            "TB" => ("terabyte", "terabytes"),
+            "PB" => ("petabyte", "petabytes"),
+            "EB" => ("exabyte", "exabytes"),
+            "ZB" => ("zettabyte", "zettabytes"),
+            "YB" => ("yottabyte", "yottabytes"),
+            "RB" => ("ronnabyte", "ronnabytes"),
+            "QB" => ("quettabyte", "quettabytes"),
+            "KiB" => ("kibibyte", "kibibytes"),
+            "MiB" => ("mebibyte", "mebibytes"),
+            "GiB" => ("gibibyte", "gibibytes"),
+            "TiB" => ("tebibyte", "tebibytes"),
+            "PiB" => ("pebibyte", "pebibytes"),
+            "EiB" => ("exbibyte", "exbibytes"),
+            "ZiB" => ("zebibyte", "zebibytes"),
+            "YiB" => ("yobibyte", "yobibytes"),
+            "RiB" => ("robibyte", "robibytes"),
+            "QiB" => ("quebibyte", "quebibytes"),
+            _ => return None,
+        };
+        Some(if is_plural { plural } else { singular })
     }
 }
 

@@ -88,13 +88,13 @@ jobs:
         with:
           tool: cargo-audit@0.22.2,cargo-deny@0.20.2
       - name: Audit vulnerabilities with documented ZIP exception
-        run: python3 .github/scripts/zip_exception.py audit cargo-audit-raw.json
+        run: python3 .github/scripts/zip_exception.py audit > "$RUNNER_TEMP/cargo-audit-raw.json"
       - name: Retain unfiltered audit report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cargo-audit-raw
-          path: cargo-audit-raw.json
+          path: ${{ runner.temp }}/cargo-audit-raw.json
           if-no-files-found: error
       - name: Check dependency policy
         if: always()
@@ -131,15 +131,15 @@ jobs:
           scanners: vuln,secret
           skip-dirs: target
           format: json
-          output: trivy-raw.json
+          output: ${{ runner.temp }}/trivy-raw.json
           exit-code: '0'
       - name: Evaluate scan with documented ZIP exception
-        run: python3 .github/scripts/zip_exception.py trivy trivy-raw.json
+        run: python3 .github/scripts/zip_exception.py trivy < "$RUNNER_TEMP/trivy-raw.json"
       - name: Retain unfiltered Trivy report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-raw
-          path: trivy-raw.json
+          path: ${{ runner.temp }}/trivy-raw.json
           if-no-files-found: error
 
   vet:

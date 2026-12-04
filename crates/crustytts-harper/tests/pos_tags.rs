@@ -87,54 +87,100 @@ use harper_core::{
 
 mod snapshot;
 
+fn add(t: &str, tags: &mut String) {
+    if !tags.is_empty() {
+        tags.push('/');
+    }
+    tags.push_str(t);
+}
+
+fn add_bool(tag: &mut String, name: &str, value: Option<bool>) {
+    if let Some(value) = value {
+        if !value {
+            tag.push('!');
+        }
+        tag.push_str(name);
+    }
+}
+fn add_switch(tag: &mut String, value: Option<bool>, yes: &str, no: &str) {
+    if let Some(value) = value {
+        if value {
+            tag.push_str(yes);
+        } else {
+            tag.push_str(no);
+        }
+    }
+}
+
+fn format_noun_tag(word: &DictWordMetadata) -> Option<String> {
+    let noun = word.noun?;
+    let mut tag = String::from("N");
+    add_bool(&mut tag, "Pr", noun.is_proper);
+    if word.is_mass_noun() {
+        add_switch(&mut tag, Some(word.is_countable_noun()), "🅪", "ᴹ");
+    }
+    if word.is_countable_noun() {
+        // Countable nouns are optionally marked in the dictionary. Countable is default if neither it nor mass is marked.
+        // Common nouns are not marked in the dictionary, but being a mass noun implies being a common noun.
+        // We don't want to clutter the output with `Sg` for mass nouns unless they are also countable.
+        // We don't want to clutter the output with `Sg` for proper nouns unless they are also common.
+        // "wood"/"Wood" is a countable and mass common noun and also a proper noun.
+        if word.is_singular_noun() && (!word.is_proper_noun() || word.is_mass_noun()) {
+            tag.push_str("Sg");
+        }
+        if word.is_plural_noun() {
+            tag.push_str("Pl");
+        }
+    }
+    add_bool(&mut tag, "$", noun.is_possessive);
+    Some(tag)
+}
+
+fn format_verb_tag(word: &DictWordMetadata) -> Option<String> {
+    let verb = word.verb?;
+    let mut tag = String::from("V");
+    add_bool(&mut tag, "L", verb.is_linking);
+    add_bool(&mut tag, "X", verb.is_auxiliary);
+    if let Some(forms) = verb.verb_forms {
+        // If Lemma flag is explicitly set; or if no verb forms are set Lemma is the default.
+        match (
+            forms.contains(VerbFormFlags::LEMMA),
+            forms.contains(VerbFormFlags::PAST),
+            forms.contains(VerbFormFlags::PAST_PARTICIPLE),
+            forms.contains(VerbFormFlags::PRETERITE),
+            forms.contains(VerbFormFlags::PROGRESSIVE),
+            forms.contains(VerbFormFlags::THIRD_PERSON_SINGULAR),
+        ) {
+            (true, _, _, _, _, _) | (false, false, false, false, false, false) => tag.push('B'),
+            _ => {}
+        }
+        // Regular verbs set both together; Irregular verbs can set them separately.
+        match (
+            forms.contains(VerbFormFlags::PAST),
+            forms.contains(VerbFormFlags::PRETERITE),
+            forms.contains(VerbFormFlags::PAST_PARTICIPLE),
+        ) {
+            (true, _, _) | (_, true, true) => tag.push('P'),
+            (false, true, false) => tag.push_str("Pt"),
+            (false, false, true) => tag.push_str("Pp"),
+            _ => {}
+        }
+        if forms.contains(VerbFormFlags::PROGRESSIVE) {
+            tag.push('g');
+        }
+        if forms.contains(VerbFormFlags::THIRD_PERSON_SINGULAR) {
+            tag.push('3');
+        }
+    } else {
+        tag.push('B');
+    }
+    Some(tag)
+}
+
 fn format_word_tag(word: &DictWordMetadata) -> String {
     // These tags are inspired by the Penn Treebank POS tagset
     let mut tags = String::new();
-    fn add(t: &str, tags: &mut String) {
-        if !tags.is_empty() {
-            tags.push('/');
-        }
-        tags.push_str(t);
-    }
-
-    fn add_bool(tag: &mut String, name: &str, value: Option<bool>) {
-        if let Some(value) = value {
-            if !value {
-                tag.push('!');
-            }
-            tag.push_str(name);
-        }
-    }
-    fn add_switch(tag: &mut String, value: Option<bool>, yes: &str, no: &str) {
-        if let Some(value) = value {
-            if value {
-                tag.push_str(yes);
-            } else {
-                tag.push_str(no);
-            }
-        }
-    }
-
-    if let Some(noun) = word.noun {
-        let mut tag = String::from("N");
-        add_bool(&mut tag, "Pr", noun.is_proper);
-        if word.is_mass_noun() {
-            add_switch(&mut tag, Some(word.is_countable_noun()), "🅪", "ᴹ");
-        }
-        if word.is_countable_noun() {
-            // Countable nouns are optionally marked in the dictionary. Countable is default if neither it nor mass is marked.
-            // Common nouns are not marked in the dictionary, but being a mass noun implies being a common noun.
-            // We don't want to clutter the output with `Sg` for mass nouns unless they are also countable.
-            // We don't want to clutter the output with `Sg` for proper nouns unless they are also common.
-            // "wood"/"Wood" is a countable and mass common noun and also a proper noun.
-            if word.is_singular_noun() && (!word.is_proper_noun() || word.is_mass_noun()) {
-                tag.push_str("Sg");
-            }
-            if word.is_plural_noun() {
-                tag.push_str("Pl");
-            }
-        }
-        add_bool(&mut tag, "$", noun.is_possessive);
+    if let Some(tag) = format_noun_tag(word) {
         add(&tag, &mut tags);
     }
     if let Some(pronoun) = word.pronoun {
@@ -152,43 +198,7 @@ fn format_word_tag(word: &DictWordMetadata) -> String {
         add_bool(&mut tag, "$", pronoun.is_possessive);
         add(&tag, &mut tags);
     }
-    if let Some(verb) = word.verb {
-        let mut tag = String::from("V");
-        add_bool(&mut tag, "L", verb.is_linking);
-        add_bool(&mut tag, "X", verb.is_auxiliary);
-        if let Some(forms) = verb.verb_forms {
-            // If Lemma flag is explicitly set; or if no verb forms are set Lemma is the default.
-            match (
-                forms.contains(VerbFormFlags::LEMMA),
-                forms.contains(VerbFormFlags::PAST),
-                forms.contains(VerbFormFlags::PAST_PARTICIPLE),
-                forms.contains(VerbFormFlags::PRETERITE),
-                forms.contains(VerbFormFlags::PROGRESSIVE),
-                forms.contains(VerbFormFlags::THIRD_PERSON_SINGULAR),
-            ) {
-                (true, _, _, _, _, _) | (false, false, false, false, false, false) => tag.push('B'),
-                _ => {}
-            }
-            // Regular verbs set both together; Irregular verbs can set them separately.
-            match (
-                forms.contains(VerbFormFlags::PAST),
-                forms.contains(VerbFormFlags::PRETERITE),
-                forms.contains(VerbFormFlags::PAST_PARTICIPLE),
-            ) {
-                (true, _, _) | (_, true, true) => tag.push('P'),
-                (false, true, false) => tag.push_str("Pt"),
-                (false, false, true) => tag.push_str("Pp"),
-                _ => {}
-            }
-            if forms.contains(VerbFormFlags::PROGRESSIVE) {
-                tag.push('g');
-            }
-            if forms.contains(VerbFormFlags::THIRD_PERSON_SINGULAR) {
-                tag.push('3');
-            }
-        } else {
-            tag.push('B');
-        }
+    if let Some(tag) = format_verb_tag(word) {
         add(&tag, &mut tags);
     }
     if let Some(adjective) = word.adjective {
@@ -310,8 +320,8 @@ struct Formatter {
     line2: String,
 }
 impl Formatter {
-    const LINE1_PREFIX: &'static str = "> ";
-    const LINE2_PREFIX: &'static str = "# ";
+    const LINE1_PREFIX: &str = "> ";
+    const LINE2_PREFIX: &str = "# ";
     fn new() -> Self {
         Self {
             out: String::new(),

@@ -152,33 +152,7 @@ impl PhrasalVerbAsCompoundNoun {
         let source = document.get_source();
 
         if let Some(prev_tok) = maybe_prev_tok {
-            if prev_tok.kind.is_adjective() || prev_tok.kind.is_determiner() {
-                return Err(Why::Contextual(
-                    Context::TheresAnAdjectiveOrDeterminerBeforeIt,
-                ));
-            }
-
-            // "dictionary lookup" is not a mistake but "couples breakup" is.
-            // But "settings plugin" is not.
-            if prev_tok.kind.is_noun() && !prev_tok.kind.is_plural_noun()
-                || prev_tok.get_ch(source).eq_str("settings")
-            {
-                return Err(Why::Contextual(Context::ItsPrecededByANonPluralNoun));
-            }
-
-            if is_part_of_noun_list(document, i) {
-                return Err(Why::Contextual(Context::ItsAnItemInAListOfNouns));
-            }
-
-            // If the previous word is (only) a preposition, this word is surely a noun
-            if prev_tok.kind.is_preposition() && !prev_tok.get_ch(source).eq_str("to") {
-                return Err(Why::Contextual(Context::ItsPrecededByAPreposition));
-            }
-
-            // If the previous word is OOV, those are most commonly nouns
-            if prev_tok.kind.is_oov() {
-                return Err(Why::Contextual(Context::ItsPrecededByAnUnknownWord));
-            }
+            check_preceding_word(document, i, prev_tok)?;
         }
 
         // A preposition may follow either a verb or a noun.
@@ -314,6 +288,39 @@ impl Linter for PhrasalVerbAsCompoundNoun {
     fn description(&self) -> &str {
         "This rule looks for phrasal verbs written as compound nouns."
     }
+}
+
+fn check_preceding_word(document: &Document, i: usize, prev_tok: &Token) -> Result<(), Why> {
+    let source = document.get_source();
+    if prev_tok.kind.is_adjective() || prev_tok.kind.is_determiner() {
+        return Err(Why::Contextual(
+            Context::TheresAnAdjectiveOrDeterminerBeforeIt,
+        ));
+    }
+
+    // "dictionary lookup" is not a mistake but "couples breakup" is.
+    // But "settings plugin" is not.
+    if prev_tok.kind.is_noun() && !prev_tok.kind.is_plural_noun()
+        || prev_tok.get_ch(source).eq_str("settings")
+    {
+        return Err(Why::Contextual(Context::ItsPrecededByANonPluralNoun));
+    }
+
+    if is_part_of_noun_list(document, i) {
+        return Err(Why::Contextual(Context::ItsAnItemInAListOfNouns));
+    }
+
+    // If the previous word is (only) a preposition, this word is surely a noun
+    if prev_tok.kind.is_preposition() && !prev_tok.get_ch(source).eq_str("to") {
+        return Err(Why::Contextual(Context::ItsPrecededByAPreposition));
+    }
+
+    // If the previous word is OOV, those are most commonly nouns
+    if prev_tok.kind.is_oov() {
+        return Err(Why::Contextual(Context::ItsPrecededByAnUnknownWord));
+    }
+
+    Ok(())
 }
 
 /// Checks if the current token is part of a list of nouns

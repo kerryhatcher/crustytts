@@ -59,7 +59,7 @@ impl ExprLinter for OfCourse {
 
         if phrase.eq_ignore_ascii_case("off course")
             && preceding_non_whitespace_char(source, matched.first()?.span.start)
-                .is_some_and(|ch| ch.is_alphanumeric())
+                .is_some_and(char::is_alphanumeric)
         {
             return None;
         }

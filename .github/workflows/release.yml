@@ -92,7 +92,7 @@ jobs:
         run: echo "__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1" >> "$GITHUB_ENV"
 
       - name: Verify third-party notices
-        run: cargo metadata --locked --all-features --format-version 1 | python .github/scripts/mpl_notices.py --check NOTICE-THIRD-PARTY.txt
+        run: cargo metadata --locked --all-features --format-version 1 | python .github/scripts/mpl_notices.py --check
         shell: bash
 
       - name: Build and package with cargo-dist

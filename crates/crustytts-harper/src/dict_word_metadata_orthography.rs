@@ -76,23 +76,17 @@ impl OrthFlags {
         let mut saw_upper_after_first = false;
         let mut saw_lower_after_first = false;
         let mut is_first_char = true;
-        let mut upper_to_lower = false;
-        let mut lower_to_upper = false;
         let letter_count = letters.iter().filter(|c| c.is_english_lingual()).count();
 
         for &c in letters {
-            if c == ' ' {
-                ortho_flags |= Self::MULTIWORD;
-                continue;
-            }
-
-            if c == '-' {
-                ortho_flags |= Self::HYPHENATED;
-                continue;
-            }
-
-            if c.normalized() == '\'' {
-                ortho_flags |= Self::APOSTROPHE;
+            let separator = match c {
+                ' ' => Self::MULTIWORD,
+                '-' => Self::HYPHENATED,
+                _ if c.normalized() == '\'' => Self::APOSTROPHE,
+                _ => Self::empty(),
+            };
+            if !separator.is_empty() {
+                ortho_flags |= separator;
                 continue;
             }
 
@@ -106,10 +100,6 @@ impl OrthFlags {
                     first_is_lower = true;
                 } else {
                     saw_lower_after_first = true;
-                    if upper_to_lower {
-                        lower_to_upper = true;
-                    }
-                    upper_to_lower = true;
                 }
             } else if c.is_uppercase() {
                 all_lower = false;
@@ -117,41 +107,29 @@ impl OrthFlags {
                     first_is_upper = true;
                 } else {
                     saw_upper_after_first = true;
-                    if lower_to_upper {
-                        upper_to_lower = true;
-                    }
-                    lower_to_upper = true;
                 }
             } else {
                 first_is_upper = false;
                 first_is_lower = false;
-                upper_to_lower = false;
-                lower_to_upper = false;
             }
             is_first_char = false;
         }
 
-        if letter_count > 0 {
-            if all_lower {
-                ortho_flags |= Self::LOWERCASE;
-            }
-            if all_upper {
-                ortho_flags |= Self::ALLCAPS;
-            }
-            if letter_count > 1 && first_is_upper && !saw_upper_after_first {
-                ortho_flags |= Self::TITLECASE;
-            }
-            if first_is_lower && saw_upper_after_first {
-                ortho_flags |= Self::LOWER_CAMEL;
-            }
-            if first_is_upper && saw_lower_after_first && saw_upper_after_first {
-                ortho_flags |= Self::UPPER_CAMEL;
-            }
-        }
-
-        if looks_like_roman_numerals(letters) && is_really_roman_numerals(&letters.to_lower()) {
-            ortho_flags |= Self::ROMAN_NUMERALS;
-        }
+        ortho_flags.set(Self::LOWERCASE, letter_count > 0 && all_lower);
+        ortho_flags.set(Self::ALLCAPS, letter_count > 0 && all_upper);
+        ortho_flags.set(
+            Self::TITLECASE,
+            letter_count > 1 && first_is_upper && !saw_upper_after_first,
+        );
+        ortho_flags.set(Self::LOWER_CAMEL, first_is_lower && saw_upper_after_first);
+        ortho_flags.set(
+            Self::UPPER_CAMEL,
+            first_is_upper && saw_lower_after_first && saw_upper_after_first,
+        );
+        ortho_flags.set(
+            Self::ROMAN_NUMERALS,
+            looks_like_roman_numerals(letters) && is_really_roman_numerals(&letters.to_lower()),
+        );
 
         ortho_flags
     }

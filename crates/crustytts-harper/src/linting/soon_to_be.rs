@@ -101,10 +101,9 @@ impl ExprLinter for SoonToBe {
             if tok.kind.is_nominal() {
                 if tok.kind.is_preposition() {
                     continue;
-                } else {
-                    nominal_found = true;
-                    break;
                 }
+                nominal_found = true;
+                break;
             }
         }
 

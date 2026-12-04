@@ -76,18 +76,7 @@ impl ExprLinter for SplitWords {
 
         // Generate middle-outward position order based on heuristic from PR #885:
         // Missing spaces are more likely near the middle of a word
-        let mid = len / 2;
-        let mut positions: Vec<usize> = Vec::new();
-        positions.push(mid);
-
-        for offset in 1..len {
-            if mid >= offset {
-                positions.push(mid - offset);
-            }
-            if mid + offset < len {
-                positions.push(mid + offset);
-            }
-        }
+        let positions = middle_out_positions(len);
 
         let mut suggestions = Vec::new();
         let mut has_anchor_split = false;
@@ -167,6 +156,22 @@ impl ExprLinter for SplitWords {
 
         None
     }
+}
+
+fn middle_out_positions(len: usize) -> Vec<usize> {
+    let mid = len / 2;
+    let mut positions: Vec<usize> = Vec::new();
+    positions.push(mid);
+
+    for offset in 1..len {
+        if mid >= offset {
+            positions.push(mid - offset);
+        }
+        if mid + offset < len {
+            positions.push(mid + offset);
+        }
+    }
+    positions
 }
 
 /// Only tagged function words anchor splits; short non-function words like

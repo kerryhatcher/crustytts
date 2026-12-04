@@ -32,11 +32,11 @@ def notice(metadata: dict) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", type=Path)
+    parser.add_argument("--check", action="store_true", help="verify NOTICE-THIRD-PARTY.txt")
     args = parser.parse_args()
     text = notice(json.load(sys.stdin))
     if args.check:
-        if args.check.read_text(encoding="utf-8") != text:
+        if Path("NOTICE-THIRD-PARTY.txt").read_text(encoding="utf-8") != text:
             parser.error("third-party notices are stale; regenerate from Cargo metadata")
     else:
         sys.stdout.write(text)

@@ -116,7 +116,7 @@ impl<D: Dictionary> ExprLinter for MoreAdjective<D> {
             _ => None,
         };
         if let Some(irregulars) = new_candidates {
-            candidates.extend(irregulars.iter().map(|c| c.to_string()));
+            candidates.extend(irregulars.iter().map(ToString::to_string));
         }
 
         // Just add the ending: smart -> smarter/smartest

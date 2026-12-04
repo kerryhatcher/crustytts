@@ -1,5 +1,5 @@
 use crate::{
-    CharStringExt, Lint, Token, TokenKind, TokenStringExt,
+    CharStringExt, Lint, Token, TokenStringExt,
     linting::{LintKind, Suggestion},
 };
 
@@ -19,6 +19,83 @@ enum Tok<'a> {
     Word(&'a [char]),
 }
 
+fn context_token<'a>(token: &Token, source: &'a [char]) -> Option<Tok<'a>> {
+    if token.kind.is_whitespace() {
+        Some(Tok::Whitespace)
+    } else if token.kind.is_hyphen() {
+        Some(Tok::Hyphen)
+    } else if token.kind.is_plus() {
+        Some(Tok::Plus)
+    } else if token.kind.is_word() {
+        Some(Tok::Word(token.get_ch(source)))
+    } else {
+        None
+    }
+}
+
+fn judge_usage(
+    src: &[char],
+    decade: &[char],
+    before: Option<&[Token]>,
+    after: Option<&[Token]>,
+) -> UsageJudgment {
+    let get_tok =
+        |context: Option<&[Token]>, offset: isize| context_token(context?.get_rel(offset)?, src);
+    let get_kind = |context: Option<&[Token]>, offset: isize| {
+        context?.get_rel(offset).map(|token| token.kind.clone())
+    };
+
+    if let Some(tok1) = get_tok(before, -1) {
+        // _20's / _80's
+        if matches!(tok1, Tok::Whitespace)
+            && let Some(tok2) = get_tok(before, -2)
+        {
+            // in the 80's
+            if matches!(tok2, Tok::Word(w) if w.eq_str("the"))
+                && get_kind(before, -3).is_some_and(|k| k.is_whitespace())
+                && get_kind(before, -4).is_some_and(|k| k.is_preposition())
+            {
+                return UsageJudgment::IsMistakeForDecade;
+            }
+            // my 20's
+            if get_kind(before, -2).is_some_and(|kind| kind.is_possessive_determiner()) {
+                return UsageJudgment::IsMistakeForAgeRange;
+            }
+            // Windows 10's / Xcode 10's
+            if decade.eq_str("10")
+                && matches!(tok2, Tok::Word(w) if w.eq_any_ignore_ascii_case_str(&["windows", "xcode", "android"]))
+            {
+                return UsageJudgment::NotMistake;
+            }
+        }
+        // early_20's / late-80's
+        if matches!(tok1, Tok::Whitespace | Tok::Hyphen) && get_tok(before, -2).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_any_ignore_ascii_case_str(&["early", "mid", "late"]))) {
+            // my early_20s
+            if get_tok(before, -3).is_some_and(|t| matches!(t, Tok::Whitespace)) && get_kind(before, -4).is_some_and(|k| k.is_possessive_determiner()) {
+                return UsageJudgment::IsMistakeForAgeRange;
+            }
+            // mid-90's
+            return UsageJudgment::IsMistakeForDecade;
+        }
+        // +10's
+        if matches!(tok1, Tok::Plus)
+            && decade.eq_str("20")
+            && get_tok(before, -2).is_some_and(|t| matches!(t, Tok::Plus))
+            && get_tok(before, -3).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_str("c")))
+        {
+            // C++10's
+            return UsageJudgment::NotMistake;
+        }
+    }
+    // 70's_style / 80's-style
+    if get_tok(after, 0).is_some_and(|t| matches!(t, Tok::Whitespace | Tok::Hyphen))
+        && get_tok(after, 1).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_str("style")))
+    {
+        return UsageJudgment::IsMistakeForDecade;
+    }
+    UsageJudgment::Unsure
+}
+
 pub fn match_to_lint_two_digits(
     toks: &[Token],
     src: &[char],
@@ -27,104 +104,7 @@ pub fn match_to_lint_two_digits(
     before: Option<&[Token]>,
     after: Option<&[Token]>,
 ) -> Option<Lint> {
-    let get_tok = |context: Option<&[Token]>, offset: isize| -> Option<Tok<'_>> {
-        if let Some(toks) = context
-            && let Some(tok) = toks.get_rel(offset)
-        {
-            if tok.kind.is_whitespace() {
-                return Some(Tok::Whitespace);
-            } else if tok.kind.is_hyphen() {
-                return Some(Tok::Hyphen);
-            } else if tok.kind.is_plus() {
-                return Some(Tok::Plus);
-            } else if tok.kind.is_word() {
-                return Some(Tok::Word(tok.get_ch(src)));
-            }
-        }
-        None
-    };
-
-    let get_kind = |context: Option<&[Token]>, offset: isize| -> Option<TokenKind> {
-        context
-            .and_then(|toks| toks.get_rel(offset))
-            .map(|tok| tok.kind.clone())
-    };
-
-    let get_tok_with_kind =
-        |context: Option<&[Token]>, offset: isize| -> Option<(Tok<'_>, TokenKind)> {
-            let toks = context?;
-            let tok = toks.get_rel(offset)?;
-
-            Some((
-                if tok.kind.is_whitespace() {
-                    Tok::Whitespace
-                } else if tok.kind.is_hyphen() {
-                    Tok::Hyphen
-                } else if tok.kind.is_plus() {
-                    Tok::Plus
-                } else if tok.kind.is_word() {
-                    Tok::Word(tok.get_ch(src))
-                } else {
-                    return None;
-                },
-                tok.kind.clone(),
-            ))
-        };
-
-    let judge = || {
-        let tok1 = get_tok(before, -1);
-        if let Some(tok1) = tok1 {
-            // _20's / _80's
-            if matches!(tok1, Tok::Whitespace)
-                && let Some((tok2, kind2)) = get_tok_with_kind(before, -2)
-            {
-                // in the 80's
-                if matches!(tok2, Tok::Word(w) if w.eq_str("the"))
-                    && get_kind(before, -3).is_some_and(|k| k.is_whitespace())
-                    && get_kind(before, -4).is_some_and(|k| k.is_preposition())
-                {
-                    return UsageJudgment::IsMistakeForDecade;
-                }
-                // my 20's
-                if kind2.is_possessive_determiner() {
-                    return UsageJudgment::IsMistakeForAgeRange;
-                }
-                // Windows 10's / Xcode 10's
-                if decade.eq_str("10")
-                    && matches!(tok2, Tok::Word(w) if w.eq_any_ignore_ascii_case_str(&["windows", "xcode", "android"]))
-                {
-                    return UsageJudgment::NotMistake;
-                }
-            }
-            // early_20's / late-80's
-            if matches!(tok1, Tok::Whitespace | Tok::Hyphen) && get_tok(before, -2).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_any_ignore_ascii_case_str(&["early", "mid", "late"]))) {
-                // my early_20s
-                if get_tok(before, -3).is_some_and(|t| matches!(t, Tok::Whitespace)) && get_kind(before, -4).is_some_and(|k| k.is_possessive_determiner()) {
-                    return UsageJudgment::IsMistakeForAgeRange;
-                }
-                // mid-90's
-                return UsageJudgment::IsMistakeForDecade;
-            }
-            // +10's
-            if matches!(tok1, Tok::Plus)
-                && decade.eq_str("20")
-                && get_tok(before, -2).is_some_and(|t| matches!(t, Tok::Plus))
-                && get_tok(before, -3).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_str("c")))
-            {
-                // C++10's
-                return UsageJudgment::NotMistake;
-            }
-        }
-        // 70's_style / 80's-style
-        if get_tok(after, 0).is_some_and(|t| matches!(t, Tok::Whitespace | Tok::Hyphen))
-            && get_tok(after, 1).is_some_and(|t| matches!(t, Tok::Word(w) if w.eq_str("style")))
-        {
-            return UsageJudgment::IsMistakeForDecade;
-        }
-        UsageJudgment::Unsure
-    };
-
-    let judgement = judge();
+    let judgement = judge_usage(src, decade, before, after);
 
     let with_apostrophe_before = [&['\''], decade, suffix].concat();
     let without_apostrophe = &with_apostrophe_before[1..];

@@ -197,9 +197,8 @@ fn lex_hex_number(source: &[char]) -> Option<FoundToken> {
         if !next.is_ascii_hexdigit() {
             if !next.is_alphanumeric() {
                 break;
-            } else {
-                return None;
             }
+            return None;
         }
 
         i += 1;

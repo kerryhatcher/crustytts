@@ -22,7 +22,7 @@ pub struct Mask {
     // Right now, there aren't any use-cases where we can't treat this as a stack.
     //
     // Assumed that no elements overlap and exist in sorted order.
-    pub(self) allowed: Vec<Span<char>>,
+    allowed: Vec<Span<char>>,
 }
 
 impl FromIterator<Span<char>> for Mask {

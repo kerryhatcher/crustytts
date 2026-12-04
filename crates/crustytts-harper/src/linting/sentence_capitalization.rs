@@ -15,6 +15,47 @@ impl<T: Dictionary> SentenceCapitalization<T> {
     pub fn new(dictionary: T) -> Self {
         Self { dictionary }
     }
+
+    fn lint_sentence(&self, sentence: &[Token], document: &Document) -> Option<Lint> {
+        if !is_full_sentence(sentence) {
+            return None;
+        }
+        let first_word = sentence
+            .first_non_whitespace()
+            .filter(|word| word.kind.is_word())?;
+        let word_chars = document.get_span_content(&first_word.span);
+        let first_char = word_chars.first()?;
+        if !first_char.is_alphabetic() || first_char.is_uppercase() {
+            return None;
+        }
+
+        // Preserve proper nouns and dictionary spellings with internal capitals.
+        let preserve_case = self
+            .dictionary
+            .get_correct_capitalizations_of(word_chars)
+            .into_iter()
+            .any(|spelling| {
+                first_word.kind.is_proper_noun()
+                    || spelling
+                        .iter()
+                        .skip(1)
+                        .take_while(|&&c| !c.is_whitespace() && c != '-' && c != '\'')
+                        .any(|c| c.is_uppercase())
+            });
+        if preserve_case {
+            return None;
+        }
+
+        let mut replacement = word_chars.to_vec();
+        replacement[0] = first_char.to_ascii_uppercase();
+        Some(Lint {
+            span: first_word.span,
+            lint_kind: LintKind::Capitalization,
+            suggestions: vec![Suggestion::ReplaceWith(replacement)],
+            priority: 31,
+            message: "This sentence does not start with a capital letter".to_owned(),
+        })
+    }
 }
 
 impl<T: Dictionary> Linter for SentenceCapitalization<T> {
@@ -37,57 +78,11 @@ impl<T: Dictionary> Linter for SentenceCapitalization<T> {
                 }
             }
 
-            'sentence: for sentence in paragraph.iter_sentences() {
-                if !is_full_sentence(sentence) {
-                    continue;
-                }
-
-                if let Some(first_word) = sentence.first_non_whitespace() {
-                    if !first_word.kind.is_word() {
-                        continue;
-                    }
-
-                    let word_chars = document.get_span_content(&first_word.span);
-
-                    if let Some(first_char) = word_chars.first()
-                        && first_char.is_alphabetic()
-                        && !first_char.is_uppercase()
-                    {
-                        for canonical_spelling in
-                            self.dictionary.get_correct_capitalizations_of(word_chars)
-                        {
-                            // Skip if it's a proper noun or contains uppercase letters before a separator
-                            if first_word.kind.is_proper_noun() {
-                                continue 'sentence;
-                            }
-
-                            // Check for uppercase letters in the rest of the word before any separators
-                            if canonical_spelling
-                                .iter()
-                                .skip(1)
-                                .take_while(|&c| !c.is_whitespace() && *c != '-' && *c != '\'')
-                                .any(|&c| c.is_uppercase())
-                            {
-                                continue 'sentence;
-                            }
-                        }
-
-                        let target_span = first_word.span;
-                        let mut replacement_chars =
-                            document.get_span_content(&target_span).to_vec();
-                        replacement_chars[0] = replacement_chars[0].to_ascii_uppercase();
-
-                        lints.push(Lint {
-                            span: target_span,
-                            lint_kind: LintKind::Capitalization,
-                            suggestions: vec![Suggestion::ReplaceWith(replacement_chars)],
-                            priority: 31,
-                            message: "This sentence does not start with a capital letter"
-                                .to_owned(),
-                        });
-                    }
-                }
-            }
+            lints.extend(
+                paragraph
+                    .iter_sentences()
+                    .filter_map(|sentence| self.lint_sentence(sentence, document)),
+            );
         }
 
         lints

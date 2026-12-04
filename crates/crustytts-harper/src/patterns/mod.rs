@@ -98,9 +98,8 @@ where
                 let span = Span::new_with_len(self.index, len);
                 self.index += len.max(1);
                 return Some(span);
-            } else {
-                self.index += 1;
             }
+            self.index += 1;
         }
 
         None

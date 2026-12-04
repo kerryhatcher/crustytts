@@ -14,6 +14,16 @@ impl<T: Dictionary> InflectedVerbAfterTo<T> {
     pub fn new(dictionary: T) -> Self {
         Self { dictionary }
     }
+
+    fn expects_infinitive(&self, document: &Document, index: usize) -> bool {
+        let Some(previous) = document.get_next_word_from_offset(index, -1) else {
+            return true;
+        };
+        // An adjective ("able to") or verb ("have to") can introduce an infinitive.
+        self.dictionary
+            .get_word_metadata(document.get_span_content(&previous.span))
+            .is_some_and(|metadata| metadata.is_adjective() || metadata.is_verb())
+    }
 }
 
 impl<T: Dictionary> Linter for InflectedVerbAfterTo<T> {
@@ -41,16 +51,6 @@ impl<T: Dictionary> Linter for InflectedVerbAfterTo<T> {
                 continue;
             }
 
-            let check_stem = |stem: &[char]| {
-                if let Some(metadata) = self.dictionary.get_word_metadata(stem)
-                    && metadata.is_verb()
-                    && !metadata.is_noun()
-                {
-                    return true;
-                }
-                false
-            };
-
             let mut lint_from_stem = |stem: &[char]| {
                 lints.push(Lint {
                     span: Span::new(prep.span.start, word.span.end),
@@ -68,56 +68,27 @@ impl<T: Dictionary> Linter for InflectedVerbAfterTo<T> {
                 });
             };
 
-            #[derive(PartialEq)]
-            enum ToVerbExpects {
-                ExpectsInfinitive,
-                ExpectsNominal,
-            }
-
-            use ToVerbExpects::*;
-
-            let ed_specific_heuristics = || {
-                if let Some(prev) = document.get_next_word_from_offset(pi, -1) {
-                    let prev_chars = document.get_span_content(&prev.span);
-                    if let Some(metadata) = self.dictionary.get_word_metadata(prev_chars) {
-                        // adj: "able to" expects an infinitive verb
-                        // verb: "have/had/has/having to" expect an infinitive verb
-                        if metadata.is_adjective() || metadata.is_verb() {
-                            return ToVerbExpects::ExpectsInfinitive;
-                        }
-                    }
-                } else {
-                    // Assume a chunk beginning with "to" and a verb in -ed should expect an infinitive verb
-                    return ToVerbExpects::ExpectsInfinitive;
+            for (suffix, needs_infinitive) in [
+                (&['e', 'd'][..], true),
+                (&['d'][..], false),
+                (&['e', 's'][..], false),
+                (&['s'][..], false),
+            ] {
+                let Some(stem) = chars.strip_suffix(suffix) else {
+                    continue;
+                };
+                // A bare -d ending was checked only for words ending in -ed.
+                if suffix == ['d'] && !chars.ends_with(&['e', 'd']) {
+                    continue;
                 }
-                // Default assumption is that "to" is a preposition so a noun etc. should come after it
-                ToVerbExpects::ExpectsNominal
-            };
-
-            if chars.ends_with(&['e', 'd']) {
-                let ed = check_stem(&chars[..chars.len() - 2]);
-                if ed && ed_specific_heuristics() == ExpectsInfinitive {
-                    lint_from_stem(&chars[..chars.len() - 2]);
-                };
-                let d = check_stem(&chars[..chars.len() - 1]);
-                // Add -d specific heuristics when needed
-                if d {
-                    lint_from_stem(&chars[..chars.len() - 1]);
-                };
-            }
-            if chars.ends_with(&['e', 's']) {
-                let es = check_stem(&chars[..chars.len() - 2]);
-                // Add -es specific heuristics when needed
-                if es {
-                    lint_from_stem(&chars[..chars.len() - 2]);
-                };
-            }
-            if chars.ends_with(&['s']) {
-                let s = check_stem(&chars[..chars.len() - 1]);
-                // Add -s specific heuristics when needed
-                if s {
-                    lint_from_stem(&chars[..chars.len() - 1]);
-                };
+                if self
+                    .dictionary
+                    .get_word_metadata(stem)
+                    .is_some_and(|metadata| metadata.is_verb() && !metadata.is_noun())
+                    && (!needs_infinitive || self.expects_infinitive(document, pi))
+                {
+                    lint_from_stem(stem);
+                }
             }
         }
         lints

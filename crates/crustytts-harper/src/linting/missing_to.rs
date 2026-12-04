@@ -226,76 +226,153 @@ impl MissingTo {
         false
     }
 
+    fn skip_controller(
+        controller: &Token,
+        controller_text: &str,
+        source: &[char],
+        context: Option<(&[Token], &[Token])>,
+    ) -> bool {
+        let span = controller.span;
+        if controller.kind.is_noun()
+            && preceded_by_word(context, |tok| tok.kind.is_possessive_nominal())
+        {
+            return true;
+        }
+
+        if controller.kind.is_verb()
+            && controller.kind.is_adjective()
+            && preceded_by_word(context, |tok| tok.kind.is_nominal())
+            && followed_by_word(context, |tok| {
+                tok.kind.is_auxiliary_verb() || tok.kind.is_adverb()
+            })
+        {
+            return true;
+        }
+
+        let is_adjective_controller = matches!(controller_text, "eager" | "inclined" | "ready");
+
+        if controller.kind.is_upos(UPOS::ADJ) && !is_adjective_controller {
+            return true;
+        }
+
+        if !controller.kind.is_upos(UPOS::VERB) && !is_adjective_controller {
+            return true;
+        }
+
+        let previous_word_info = Self::previous_word_with_span(source, span.start);
+        let previous_word = previous_word_info.as_ref().map(|(word, _)| word.as_str());
+
+        if matches!(
+            previous_word,
+            Some("a" | "an" | "the" | "this" | "that" | "these" | "those")
+                | Some("very" | "so" | "too" | "quite" | "rather")
+        ) {
+            return true;
+        }
+
+        let controller_text_ends_with_d_or_en =
+            controller_text.ends_with('d') || controller_text.ends_with("en");
+
+        if controller_text_ends_with_d_or_en
+            && Self::preposition_or_determiner_within_four(context, source, span.start)
+        {
+            return true;
+        }
+
+        if previous_word.is_some_and(|word| word.ends_with("ly"))
+            && controller_text_ends_with_d_or_en
+        {
+            return true;
+        }
+
+        if controller_text.starts_with("hope") && previous_word == Some("of") {
+            return true;
+        }
+
+        if controller_text == "needs" && previous_word == Some("must") {
+            return true;
+        }
+
+        let prev_non_whitespace_char = Self::previous_non_whitespace_char(source, span.start);
+
+        controller_text == "prepare"
+            && matches!(prev_non_whitespace_char, None | Some('.' | '!' | '?'))
+    }
+
+    fn has_preposition_or_determiner(before: &[Token], source: &[char]) -> bool {
+        let mut words_checked = 0;
+        for tok in before.iter().rev() {
+            if tok.kind.is_space() || tok.kind.is_newline() {
+                continue;
+            }
+            words_checked += 1;
+            if words_checked > 4 {
+                break;
+            }
+
+            if tok.kind.is_punctuation() {
+                break;
+            }
+
+            let word = tok.get_str(source).to_lowercase();
+            let word = word.as_str();
+
+            if tok.kind.is_upos(UPOS::ADP)
+                || matches!(
+                    word,
+                    "of" | "for"
+                        | "in"
+                        | "with"
+                        | "without"
+                        | "during"
+                        | "after"
+                        | "before"
+                        | "by"
+                        | "about"
+                        | "against"
+                        | "from"
+                        | "on"
+                        | "at"
+                        | "into"
+                        | "through"
+                )
+            {
+                return true;
+            }
+
+            if words_checked == 1
+                && (tok.kind.is_determiner()
+                    || matches!(
+                        word,
+                        "a" | "an" | "the" | "this" | "that" | "these" | "those"
+                    ))
+            {
+                return true;
+            }
+
+            if tok.kind.is_conjunction()
+                || matches!(word, "and" | "or" | "but" | "nor")
+                || tok.kind.is_verb_progressive_form()
+                || tok.kind.is_noun()
+                || tok.kind.is_adjective()
+            {
+                continue;
+            }
+
+            if tok.kind.is_verb() {
+                break;
+            }
+        }
+        false
+    }
+
     fn preposition_or_determiner_within_four(
         context: Option<(&[Token], &[Token])>,
         source: &[char],
         controller_span_start: usize,
     ) -> bool {
         if let Some((before, _)) = context {
-            let mut words_checked = 0;
-            for tok in before.iter().rev() {
-                if tok.kind.is_space() || tok.kind.is_newline() {
-                    continue;
-                }
-                words_checked += 1;
-                if words_checked > 4 {
-                    break;
-                }
-
-                if tok.kind.is_punctuation() {
-                    break;
-                }
-
-                let word = tok.get_str(source).to_lowercase();
-                let word = word.as_str();
-
-                if tok.kind.is_upos(UPOS::ADP)
-                    || matches!(
-                        word,
-                        "of" | "for"
-                            | "in"
-                            | "with"
-                            | "without"
-                            | "during"
-                            | "after"
-                            | "before"
-                            | "by"
-                            | "about"
-                            | "against"
-                            | "from"
-                            | "on"
-                            | "at"
-                            | "into"
-                            | "through"
-                    )
-                {
-                    return true;
-                }
-
-                if words_checked == 1
-                    && (tok.kind.is_determiner()
-                        || matches!(
-                            word,
-                            "a" | "an" | "the" | "this" | "that" | "these" | "those"
-                        ))
-                {
-                    return true;
-                }
-
-                if tok.kind.is_conjunction()
-                    || matches!(word, "and" | "or" | "but" | "nor")
-                    || tok.kind.is_verb_progressive_form()
-                    || tok.kind.is_noun()
-                    || tok.kind.is_adjective()
-                {
-                    continue;
-                }
-
-                if tok.kind.is_verb() {
-                    break;
-                }
-            }
-            return false;
+            return Self::has_preposition_or_determiner(before, source);
         }
 
         let mut scan_cursor = controller_span_start;
@@ -384,73 +461,12 @@ impl ExprLinter for MissingTo {
         let controller_text = controller.get_str(source).to_lowercase();
         let controller_text = controller_text.as_str();
 
-        if controller.kind.is_noun()
-            && preceded_by_word(context, |tok| tok.kind.is_possessive_nominal())
-        {
+        if Self::skip_controller(controller, controller_text, source, context) {
             return None;
         }
-
-        if controller.kind.is_verb()
-            && controller.kind.is_adjective()
-            && preceded_by_word(context, |tok| tok.kind.is_nominal())
-            && followed_by_word(context, |tok| {
-                tok.kind.is_auxiliary_verb() || tok.kind.is_adverb()
-            })
-        {
-            return None;
-        }
-
-        let is_adjective_controller = matches!(controller_text, "eager" | "inclined" | "ready");
-
-        if controller.kind.is_upos(UPOS::ADJ) && !is_adjective_controller {
-            return None;
-        }
-
-        if !controller.kind.is_upos(UPOS::VERB) && !is_adjective_controller {
-            return None;
-        }
-
         let previous_word_info = Self::previous_word_with_span(source, span.start);
         let previous_word = previous_word_info.as_ref().map(|(word, _)| word.as_str());
-
-        if matches!(
-            previous_word,
-            Some("a" | "an" | "the" | "this" | "that" | "these" | "those")
-                | Some("very" | "so" | "too" | "quite" | "rather")
-        ) {
-            return None;
-        }
-
-        let controller_text_ends_with_d_or_en =
-            controller_text.ends_with('d') || controller_text.ends_with("en");
-
-        if controller_text_ends_with_d_or_en
-            && Self::preposition_or_determiner_within_four(context, source, span.start)
-        {
-            return None;
-        }
-
-        if previous_word.is_some_and(|word| word.ends_with("ly"))
-            && controller_text_ends_with_d_or_en
-        {
-            return None;
-        }
-
-        if controller_text.starts_with("hope") && previous_word == Some("of") {
-            return None;
-        }
-
-        if controller_text == "needs" && previous_word == Some("must") {
-            return None;
-        }
-
         let prev_non_whitespace_char = Self::previous_non_whitespace_char(source, span.start);
-
-        if controller_text == "prepare"
-            && matches!(prev_non_whitespace_char, None | Some('.' | '!' | '?'))
-        {
-            return None;
-        }
 
         let next_token = matched_tokens
             .iter()

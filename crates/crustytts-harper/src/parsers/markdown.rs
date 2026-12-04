@@ -64,9 +64,8 @@ impl Markdown {
                     break;
                 } else if cursor == 0 {
                     break;
-                } else {
-                    cursor -= 1;
                 }
+                cursor -= 1;
             }
 
             // Locate succeeding `[[`
@@ -81,9 +80,8 @@ impl Markdown {
                 if a.kind.is_close_square() && b.kind.is_close_square() {
                     close_bracket = Some(cursor);
                     break;
-                } else {
-                    cursor += 1;
                 }
+                cursor += 1;
             }
 
             if let Some(open_bracket_idx) = open_bracket

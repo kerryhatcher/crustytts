@@ -7,7 +7,6 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 EXPIRY = datetime.date(2027, 1, 4)
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
@@ -94,12 +93,11 @@ def command(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scanner", choices=("audit", "trivy"))
-    parser.add_argument("report", type=Path, help="path to retain the unfiltered JSON report")
     args = parser.parse_args()
     try:
         if args.scanner == "audit":
             result = subprocess.run(["cargo", "audit", "--json"], capture_output=True, text=True, check=False)
-            args.report.write_text(result.stdout, encoding="utf-8")
+            sys.stdout.write(result.stdout)
             if result.stderr:
                 sys.stderr.write(result.stderr)
             report = json.loads(result.stdout)
@@ -107,13 +105,13 @@ def main():
             require(result.returncode == int(report["vulnerabilities"]["found"]), "cargo audit failed or returned inconsistent status")
             check_audit(report)
         else:
-            report = json.loads(args.report.read_text(encoding="utf-8"))
+            report = json.load(sys.stdin)
             check_trivy(report)
         check_expiry(datetime.datetime.now(datetime.timezone.utc).date())
         check_chain(json.loads(command("cargo", "metadata", "--locked", "--all-features", "--format-version", "1")))
         for features in ([], ["--no-default-features"], ["--all-features"]):
             check_tree(command("cargo", "tree", "--workspace", "--locked", "--target", "all", "--edges", "normal,build,dev", "--prefix", "none", "--format", "{p}", *features))
-        print(f"{args.scanner}: only documented inactive ZIP findings, if any; raw report: {args.report}")
+        print(f"{args.scanner}: only documented inactive ZIP findings, if any", file=sys.stderr)
     except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f"security check failed: {error}", file=sys.stderr)
         return 1

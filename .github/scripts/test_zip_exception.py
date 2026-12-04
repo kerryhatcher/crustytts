@@ -3,9 +3,7 @@ import datetime
 import io
 import json
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import zip_exception as guard
@@ -58,7 +56,8 @@ class ZipExceptionTests(unittest.TestCase):
         guard.check_expiry(guard.EXPIRY)
         with self.assertRaises(ValueError): guard.check_tree("crustytts v0.4.0\nzip v7.4.0\n")
         with self.assertRaises(ValueError): guard.check_tree("")
-        with self.assertRaises(ValueError): guard.check_expiry(guard.EXPIRY + datetime.timedelta(days=1))
+        expired_date = guard.EXPIRY + datetime.timedelta(days=1)
+        with self.assertRaises(ValueError): guard.check_expiry(expired_date)
         self.metadata["resolve"]["nodes"][-1]["dependencies"].append("zip")
         with self.assertRaises(ValueError): guard.check_chain(self.metadata)
 
@@ -69,17 +68,16 @@ class ZipExceptionTests(unittest.TestCase):
             stderr = ""
         def command(*args):
             return json.dumps(self.metadata) if args[1] == "metadata" else "crustytts v0.4.0\nzip v9.8.2\n"
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "audit.json"
-            with patch.object(sys, "argv", ["zip_exception.py", "audit", str(path)]), patch.object(guard.subprocess, "run", return_value=Result()), patch.object(guard, "command", side_effect=command), patch.object(guard, "check_expiry"), patch("sys.stdout", new_callable=io.StringIO):
+        output = io.StringIO()
+        with patch.object(guard, "command", side_effect=command), patch.object(guard, "check_expiry"), patch("sys.stderr", new_callable=io.StringIO):
+            with patch.object(sys, "argv", ["zip_exception.py", "audit"]), patch.object(guard.subprocess, "run", return_value=Result()), patch.object(sys, "stdout", output):
                 self.assertEqual(guard.main(), 0)
-            self.assertEqual(json.loads(path.read_text()), self.audit)
-            path.write_text(json.dumps(self.trivy), encoding="utf-8")
-            with patch.object(sys, "argv", ["zip_exception.py", "trivy", str(path)]), patch.object(guard, "command", side_effect=command), patch.object(guard, "check_expiry"), patch("sys.stdout", new_callable=io.StringIO):
-                self.assertEqual(guard.main(), 0)
-            path.write_text("invalid", encoding="utf-8")
-            with patch.object(sys, "argv", ["zip_exception.py", "trivy", str(path)]), patch("sys.stderr", new_callable=io.StringIO):
-                self.assertEqual(guard.main(), 1)
+            self.assertEqual(json.loads(output.getvalue()), self.audit)
+            with patch.object(sys, "argv", ["zip_exception.py", "trivy"]):
+                with patch.object(sys, "stdin", io.StringIO(json.dumps(self.trivy))):
+                    self.assertEqual(guard.main(), 0)
+                with patch.object(sys, "stdin", io.StringIO("invalid")):
+                    self.assertEqual(guard.main(), 1)
 
 
 if __name__ == "__main__":

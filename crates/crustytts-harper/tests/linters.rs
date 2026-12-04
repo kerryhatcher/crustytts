@@ -67,80 +67,80 @@ impl<'a> std::ops::Index<usize> for Lines<'a> {
     }
 }
 
+fn print_line(out: &mut String, line: &str, number: usize) {
+    out.push_str(&format!("{number:>6} | {line}\n"));
+}
+
+fn is_sentence_boundary(c: char) -> bool {
+    matches!(c, '.' | '?' | '!' | ':' | ';')
+}
+fn print_pre_line_context(
+    out: &mut String,
+    context_line: &str,
+    number: usize,
+    line: &str,
+    start_col: usize,
+) {
+    if context_line.is_empty() {
+        return;
+    }
+    if start_col > 40 {
+        // that's enough context
+        return;
+    }
+
+    let last_char = context_line.chars().last().unwrap();
+    let mut chars_before = line.chars().take(start_col);
+    if !is_sentence_boundary(last_char) && !chars_before.any(is_sentence_boundary) {
+        print_line(out, context_line, number);
+    }
+}
+fn print_post_line_context(
+    out: &mut String,
+    context_line: &str,
+    number: usize,
+    line: &str,
+    end_col: usize,
+) {
+    if context_line.is_empty() {
+        return;
+    }
+    if end_col < 40 {
+        // that's enough context
+        return;
+    }
+
+    let mut chars_after = line.chars().skip(end_col);
+    if !chars_after.any(is_sentence_boundary) {
+        print_line(out, context_line, number);
+    }
+}
+
+fn print_underline(
+    out: &mut String,
+    start_col: usize,
+    end_col: usize,
+    continuation: bool,
+    message: &str,
+) {
+    out.push_str("       | ");
+    for _ in 0..start_col {
+        out.push(' ');
+    }
+    out.push(if continuation { '~' } else { '^' });
+    for _ in 0..end_col.saturating_sub(start_col) {
+        out.push('~');
+    }
+
+    if !message.is_empty() {
+        out.push(' ');
+        out.push_str(message);
+    }
+    out.push('\n');
+}
+
 fn print_error(lines: &Lines, start: usize, end: usize, message: &str) -> String {
     let mut out = String::new();
-
-    fn print_line(out: &mut String, line: &str, number: usize) {
-        out.push_str(&format!("{number:>6} | {line}\n"));
-    }
-
-    fn is_sentence_boundary(c: char) -> bool {
-        matches!(c, '.' | '?' | '!' | ':' | ';')
-    }
-    fn print_pre_line_context(
-        out: &mut String,
-        context_line: &str,
-        number: usize,
-        line: &str,
-        start_col: usize,
-    ) {
-        if context_line.is_empty() {
-            return;
-        }
-        if start_col > 40 {
-            // that's enough context
-            return;
-        }
-
-        let last_char = context_line.chars().last().unwrap();
-        let mut chars_before = line.chars().take(start_col);
-        if !is_sentence_boundary(last_char) && !chars_before.any(is_sentence_boundary) {
-            print_line(out, context_line, number);
-        }
-    }
-    fn print_post_line_context(
-        out: &mut String,
-        context_line: &str,
-        number: usize,
-        line: &str,
-        end_col: usize,
-    ) {
-        if context_line.is_empty() {
-            return;
-        }
-        if end_col < 40 {
-            // that's enough context
-            return;
-        }
-
-        let mut chars_after = line.chars().skip(end_col);
-        if !chars_after.any(is_sentence_boundary) {
-            print_line(out, context_line, number);
-        }
-    }
-
-    fn print_underline(
-        out: &mut String,
-        start_col: usize,
-        end_col: usize,
-        continuation: bool,
-        message: &str,
-    ) {
-        out.push_str("       | ");
-        for _ in 0..start_col {
-            out.push(' ');
-        }
-        out.push(if continuation { '~' } else { '^' });
-        for _ in 0..end_col.saturating_sub(start_col) {
-            out.push('~');
-        }
-
-        if !message.is_empty() {
-            out.push(' ');
-            out.push_str(message);
-        }
-        out.push('\n');
-    }
 
     let start = lines.get_pos(start);
     let end = lines.get_pos(end - 1);
