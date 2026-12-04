@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/kerryhatcher/crustytts/actions/workflows/ci.yml"><img src="https://github.com/kerryhatcher/crustytts/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/version-0.4.0-2F5D46" alt="Version 0.4.0">
+  <img src="https://img.shields.io/badge/version-0.4.1-2F5D46" alt="Version 0.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B8F4E" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/rust-2021-6B4F3A" alt="Rust 2021 edition">
   <img src="https://img.shields.io/badge/runs-100%25%20local-D4A24C" alt="Runs 100% local">
