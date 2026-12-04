@@ -58,8 +58,10 @@ fn over_limit_input_proof_returns_original() {
 #[ignore = "needs CRUSTYTTS_GEC_MODEL"]
 fn output_limit_returns_error() {
     let Some(model) = model() else { return };
-    assert!(model
-        .with_max_output_length(3)
-        .correct("She go to the store every day.")
-        .is_err());
+    assert!(matches!(
+        model
+            .with_max_output_length(3)
+            .correct("She go to the store every day."),
+        Err(GecError::DecodeLimit(3))
+    ));
 }

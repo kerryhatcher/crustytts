@@ -62,6 +62,8 @@ pub enum GecError {
     Tokenize(String),
     /// Inference failed.
     Inference(String),
+    /// Decoding reached the output token limit without an end-of-sequence token.
+    DecodeLimit(usize),
     /// Detokenization failed.
     Detokenize(String),
 }
@@ -73,6 +75,10 @@ impl std::fmt::Display for GecError {
             GecError::ModelLoad(m) => write!(f, "GEC model load failed: {m}"),
             GecError::Tokenize(m) => write!(f, "GEC tokenization failed: {m}"),
             GecError::Inference(m) => write!(f, "GEC inference failed: {m}"),
+            GecError::DecodeLimit(max_new) => write!(
+                f,
+                "GEC inference failed: decoder reached max_new ({max_new}) without EOS"
+            ),
             GecError::Detokenize(m) => write!(f, "GEC detokenization failed: {m}"),
         }
     }

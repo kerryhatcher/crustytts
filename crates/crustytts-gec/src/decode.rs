@@ -101,9 +101,7 @@ where
         out.push(token);
         prefix.push(token);
     }
-    Err(GecError::Inference(format!(
-        "decoder reached max_new ({max_new}) without EOS"
-    )))
+    Err(GecError::DecodeLimit(max_new))
 }
 pub(crate) fn proof_or_original(
     result: Result<String, GecError>,
@@ -266,14 +264,14 @@ mod tests {
             calls += 1;
             Ok(row(5))
         });
-        assert!(matches!(result, Err(GecError::Inference(_))));
+        assert!(matches!(result, Err(GecError::DecodeLimit(4))));
         assert_eq!(calls, 4);
     }
     #[test]
     fn greedy_max_zero() {
         assert!(matches!(
             greedy_decode(0, 1, 0, |_| panic!("called")),
-            Err(GecError::Inference(_))
+            Err(GecError::DecodeLimit(0))
         ));
     }
     #[test]
@@ -283,15 +281,17 @@ mod tests {
     #[test]
     fn greedy_propagates_step_error() {
         let mut n = 0;
-        assert!(greedy_decode(0, 1, 5, |_| {
-            n += 1;
-            if n == 2 {
-                Err(GecError::Inference("failed".into()))
-            } else {
-                Ok(row(5))
-            }
-        })
-        .is_err());
+        assert!(matches!(
+            greedy_decode(0, 1, 5, |_| {
+                n += 1;
+                if n == 2 {
+                    Err(GecError::Inference("failed".into()))
+                } else {
+                    Ok(row(5))
+                }
+            }),
+            Err(GecError::Inference(_))
+        ));
         assert_eq!(n, 2);
     }
     #[test]
